@@ -1,0 +1,1175 @@
+{
+  "info": {
+    "_postman_id": "ee337ec3-cdbd-476a-8adb-3f546758692e",
+    "name": "Ambulance Monitoring – ESP / Bridge",
+    "description": "What the serial bridge sends. Run `Get token` first; it saves `access_token` for the other requests (token lifetime 15 minutes). Set `client_id` and `client_secret` in the environment.\n\nThe bridge also sends an `Idempotency-Key` header per reading; it is optional and omitted here.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Get token",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/auth/token",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "token"
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "client_credentials",
+                  "type": "text"
+                },
+                {
+                  "key": "client_id",
+                  "value": "{{client_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "client_secret",
+                  "value": "{{client_secret}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "OAuth2 client-credentials. Credentials come from `python cli.py device create`. The test script stores the token in the `access_token` collection variable."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/auth/token",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "auth",
+                    "token"
+                  ]
+                },
+                "body": {
+                  "mode": "urlencoded",
+                  "urlencoded": [
+                    {
+                      "key": "grant_type",
+                      "value": "client_credentials",
+                      "type": "text"
+                    },
+                    {
+                      "key": "client_id",
+                      "value": "{{client_id}}",
+                      "type": "text"
+                    },
+                    {
+                      "key": "client_secret",
+                      "value": "{{client_secret}}",
+                      "type": "text"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"access_token\": \"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.\\u2026\",\n  \"token_type\": \"bearer\",\n  \"expires_in\": 900,\n  \"scope\": \"measurements:write ecg:write\"\n}"
+            },
+            {
+              "name": "401 Unauthorized",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/auth/token",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "auth",
+                    "token"
+                  ]
+                },
+                "body": {
+                  "mode": "urlencoded",
+                  "urlencoded": [
+                    {
+                      "key": "grant_type",
+                      "value": "client_credentials",
+                      "type": "text"
+                    },
+                    {
+                      "key": "client_id",
+                      "value": "{{client_id}}",
+                      "type": "text"
+                    },
+                    {
+                      "key": "client_secret",
+                      "value": "wrong-secret",
+                      "type": "text"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"error\": \"invalid_client\"\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.collectionVariables.set('access_token', body.access_token);",
+                  "pm.test('bearer, 15 minutes, write scopes', () => {",
+                  "  pm.expect(body.token_type).to.eql('bearer');",
+                  "  pm.expect(body.expires_in).to.eql(900);",
+                  "  pm.expect(body.scope).to.eql('measurements:write ecg:write');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get token – wrong secret (401)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/auth/token",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "token"
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "client_credentials",
+                  "type": "text"
+                },
+                {
+                  "key": "client_id",
+                  "value": "{{client_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "client_secret",
+                  "value": "wrong-secret",
+                  "type": "text"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401', () => pm.response.to.have.status(401));",
+                  "pm.test('invalid_client', () => pm.expect(pm.response.json().error).to.eql('invalid_client'));"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": ""
+    },
+    {
+      "name": "Measurements",
+      "item": [
+        {
+          "name": "Normal (201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/device/measurements",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "device",
+                "measurements"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": 1001,\n  \"new_patient\": false,\n  \"seq\": 2001,\n  \"t\": 36.6,\n  \"ax\": 0.12,\n  \"ay\": -0.05,\n  \"az\": 9.78,\n  \"fall\": 0,\n  \"hr\": 72,\n  \"spo2\": 97,\n  \"ecg_lo\": 0,\n  \"ch\": 11,\n  \"rate\": 200,\n  \"rssi\": -58,\n  \"status\": \"normal\",\n  \"confidence\": 0.93\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "201 Created",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/device/measurements",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "device",
+                    "measurements"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"patient_id\": 1001,\n  \"new_patient\": false,\n  \"seq\": 2001,\n  \"t\": 36.6,\n  \"ax\": 0.12,\n  \"ay\": -0.05,\n  \"az\": 9.78,\n  \"fall\": 0,\n  \"hr\": 72,\n  \"spo2\": 97,\n  \"ecg_lo\": 0,\n  \"ch\": 11,\n  \"rate\": 200,\n  \"rssi\": -58,\n  \"status\": \"normal\",\n  \"confidence\": 0.93\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"t\": 36.6,\n  \"ax\": 0.12,\n  \"ay\": -0.05,\n  \"az\": 9.78,\n  \"fall\": 0,\n  \"hr\": 72,\n  \"spo2\": 97,\n  \"ecg_lo\": 0,\n  \"status\": \"normal\",\n  \"confidence\": 0.93,\n  \"seq\": 2001,\n  \"ch\": 11,\n  \"rate\": 200,\n  \"rssi\": -58,\n  \"id\": 27,\n  \"patient_id\": 1001,\n  \"received_at\": \"2026-12-02T23:05:21.421429Z\"\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201', () => pm.response.to.have.status(201));",
+                  "pm.test('saved as normal', () => pm.expect(pm.response.json().status).to.eql('normal'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "At risk (201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/device/measurements",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "device",
+                "measurements"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": 1002,\n  \"new_patient\": false,\n  \"seq\": 2001,\n  \"t\": 38.9,\n  \"ax\": 0.12,\n  \"ay\": -0.05,\n  \"az\": 9.78,\n  \"fall\": 0,\n  \"hr\": 104,\n  \"spo2\": 96,\n  \"ecg_lo\": 0,\n  \"ch\": 11,\n  \"rate\": 200,\n  \"rssi\": -58,\n  \"status\": \"at_risk\",\n  \"confidence\": 0.81\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "201 Created",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/device/measurements",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "device",
+                    "measurements"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"patient_id\": 1002,\n  \"new_patient\": false,\n  \"seq\": 2001,\n  \"t\": 38.9,\n  \"ax\": 0.12,\n  \"ay\": -0.05,\n  \"az\": 9.78,\n  \"fall\": 0,\n  \"hr\": 104,\n  \"spo2\": 96,\n  \"ecg_lo\": 0,\n  \"ch\": 11,\n  \"rate\": 200,\n  \"rssi\": -58,\n  \"status\": \"at_risk\",\n  \"confidence\": 0.81\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"t\": 38.9,\n  \"ax\": 0.12,\n  \"ay\": -0.05,\n  \"az\": 9.78,\n  \"fall\": 0,\n  \"hr\": 104,\n  \"spo2\": 96,\n  \"ecg_lo\": 0,\n  \"status\": \"at_risk\",\n  \"confidence\": 0.81,\n  \"seq\": 2001,\n  \"ch\": 11,\n  \"rate\": 200,\n  \"rssi\": -58,\n  \"id\": 28,\n  \"patient_id\": 1002,\n  \"received_at\": \"2026-12-02T23:05:21.426462Z\"\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201', () => pm.response.to.have.status(201));",
+                  "pm.test('saved as at_risk', () => pm.expect(pm.response.json().status).to.eql('at_risk'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Emergency (201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/device/measurements",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "device",
+                "measurements"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": 1003,\n  \"new_patient\": false,\n  \"seq\": 2001,\n  \"t\": 37.1,\n  \"ax\": 0.12,\n  \"ay\": -0.05,\n  \"az\": 9.78,\n  \"fall\": 0,\n  \"hr\": 112,\n  \"spo2\": 81,\n  \"ecg_lo\": 0,\n  \"ch\": 11,\n  \"rate\": 200,\n  \"rssi\": -58,\n  \"status\": \"emergency\",\n  \"confidence\": 0.95\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "201 Created",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/device/measurements",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "device",
+                    "measurements"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"patient_id\": 1003,\n  \"new_patient\": false,\n  \"seq\": 2001,\n  \"t\": 37.1,\n  \"ax\": 0.12,\n  \"ay\": -0.05,\n  \"az\": 9.78,\n  \"fall\": 0,\n  \"hr\": 112,\n  \"spo2\": 81,\n  \"ecg_lo\": 0,\n  \"ch\": 11,\n  \"rate\": 200,\n  \"rssi\": -58,\n  \"status\": \"emergency\",\n  \"confidence\": 0.95\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"t\": 37.1,\n  \"ax\": 0.12,\n  \"ay\": -0.05,\n  \"az\": 9.78,\n  \"fall\": 0,\n  \"hr\": 112,\n  \"spo2\": 81,\n  \"ecg_lo\": 0,\n  \"status\": \"emergency\",\n  \"confidence\": 0.95,\n  \"seq\": 2001,\n  \"ch\": 11,\n  \"rate\": 200,\n  \"rssi\": -58,\n  \"id\": 29,\n  \"patient_id\": 1003,\n  \"received_at\": \"2026-12-02T23:05:21.432014Z\"\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201', () => pm.response.to.have.status(201));",
+                  "pm.test('saved as emergency', () => pm.expect(pm.response.json().status).to.eql('emergency'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "New patient (201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/device/measurements",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "device",
+                "measurements"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": {{new_patient_id}},\n  \"new_patient\": true,\n  \"seq\": 2001,\n  \"t\": 36.6,\n  \"ax\": 0.12,\n  \"ay\": -0.05,\n  \"az\": 9.78,\n  \"fall\": 0,\n  \"hr\": 72,\n  \"spo2\": 97,\n  \"ecg_lo\": 0,\n  \"ch\": 11,\n  \"rate\": 200,\n  \"rssi\": -58,\n  \"status\": \"normal\",\n  \"confidence\": 0.93\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "A new patient id each run (pre-request script)."
+          },
+          "response": [
+            {
+              "name": "201 Created",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/device/measurements",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "device",
+                    "measurements"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"patient_id\": {{new_patient_id}},\n  \"new_patient\": true,\n  \"seq\": 2001,\n  \"t\": 36.6,\n  \"ax\": 0.12,\n  \"ay\": -0.05,\n  \"az\": 9.78,\n  \"fall\": 0,\n  \"hr\": 72,\n  \"spo2\": 97,\n  \"ecg_lo\": 0,\n  \"ch\": 11,\n  \"rate\": 200,\n  \"rssi\": -58,\n  \"status\": \"normal\",\n  \"confidence\": 0.93\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"t\": 36.6,\n  \"ax\": 0.12,\n  \"ay\": -0.05,\n  \"az\": 9.78,\n  \"fall\": 0,\n  \"hr\": 72,\n  \"spo2\": 97,\n  \"ecg_lo\": 0,\n  \"status\": \"normal\",\n  \"confidence\": 0.93,\n  \"seq\": 2001,\n  \"ch\": 11,\n  \"rate\": 200,\n  \"rssi\": -58,\n  \"id\": 26,\n  \"patient_id\": 424200,\n  \"received_at\": \"2026-12-02T23:05:21.336745Z\"\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('new_patient_id', Date.now());  // unique on every run"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201', () => pm.response.to.have.status(201));",
+                  "pm.test('new patient id', () => pm.expect(pm.response.json().patient_id).to.eql(Number(pm.collectionVariables.get('new_patient_id'))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Duplicate new patient (409)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/device/measurements",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "device",
+                "measurements"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": {{new_patient_id}},\n  \"new_patient\": true,\n  \"seq\": 2001,\n  \"t\": 36.6,\n  \"ax\": 0.12,\n  \"ay\": -0.05,\n  \"az\": 9.78,\n  \"fall\": 0,\n  \"hr\": 72,\n  \"spo2\": 97,\n  \"ecg_lo\": 0,\n  \"ch\": 11,\n  \"rate\": 200,\n  \"rssi\": -58,\n  \"status\": \"normal\",\n  \"confidence\": 0.93\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Same id as the previous request with new_patient=true → 409, nothing saved."
+          },
+          "response": [
+            {
+              "name": "409 Conflict",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/device/measurements",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "device",
+                    "measurements"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"patient_id\": {{new_patient_id}},\n  \"new_patient\": true,\n  \"seq\": 2001,\n  \"t\": 36.6,\n  \"ax\": 0.12,\n  \"ay\": -0.05,\n  \"az\": 9.78,\n  \"fall\": 0,\n  \"hr\": 72,\n  \"spo2\": 97,\n  \"ecg_lo\": 0,\n  \"ch\": 11,\n  \"rate\": 200,\n  \"rssi\": -58,\n  \"status\": \"normal\",\n  \"confidence\": 0.93\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Conflict",
+              "code": 409,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"patient 424200 already exists\",\n  \"patient_id\": 424200\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409', () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Temperature -127 (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/device/measurements",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "device",
+                "measurements"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": 1001,\n  \"new_patient\": false,\n  \"seq\": 2001,\n  \"t\": -127,\n  \"ax\": 0.12,\n  \"ay\": -0.05,\n  \"az\": 9.78,\n  \"fall\": 0,\n  \"hr\": 72,\n  \"spo2\": 97,\n  \"ecg_lo\": 0,\n  \"ch\": 11,\n  \"rate\": 200,\n  \"rssi\": -58,\n  \"status\": \"normal\",\n  \"confidence\": 0.93\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "422 Unprocessable Entity",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/device/measurements",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "device",
+                    "measurements"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"patient_id\": 1001,\n  \"new_patient\": false,\n  \"seq\": 2001,\n  \"t\": -127,\n  \"ax\": 0.12,\n  \"ay\": -0.05,\n  \"az\": 9.78,\n  \"fall\": 0,\n  \"hr\": 72,\n  \"spo2\": 97,\n  \"ecg_lo\": 0,\n  \"ch\": 11,\n  \"rate\": 200,\n  \"rssi\": -58,\n  \"status\": \"normal\",\n  \"confidence\": 0.93\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Unprocessable Content",
+              "code": 422,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": [\n    {\n      \"type\": \"value_error\",\n      \"loc\": [\n        \"body\",\n        \"t\"\n      ],\n      \"msg\": \"Value error, temperature -127.0 is a sensor error code\",\n      \"input\": -127,\n      \"ctx\": {\n        \"error\": {}\n      }\n    }\n  ]\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('422', () => pm.response.to.have.status(422));",
+                  "pm.test('t rejected', () => pm.expect(JSON.stringify(pm.response.json().detail)).to.include('sensor error'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "hr / spo2 null – no finger (201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/device/measurements",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "device",
+                "measurements"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": 1001,\n  \"new_patient\": false,\n  \"seq\": 2001,\n  \"t\": 36.6,\n  \"ax\": 0.12,\n  \"ay\": -0.05,\n  \"az\": 9.78,\n  \"fall\": 0,\n  \"hr\": null,\n  \"spo2\": null,\n  \"ecg_lo\": 0,\n  \"ch\": 11,\n  \"rate\": 200,\n  \"rssi\": -58,\n  \"status\": \"normal\",\n  \"confidence\": 0.93\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "201 Created",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/device/measurements",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "device",
+                    "measurements"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"patient_id\": 1001,\n  \"new_patient\": false,\n  \"seq\": 2001,\n  \"t\": 36.6,\n  \"ax\": 0.12,\n  \"ay\": -0.05,\n  \"az\": 9.78,\n  \"fall\": 0,\n  \"hr\": null,\n  \"spo2\": null,\n  \"ecg_lo\": 0,\n  \"ch\": 11,\n  \"rate\": 200,\n  \"rssi\": -58,\n  \"status\": \"normal\",\n  \"confidence\": 0.93\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"t\": 36.6,\n  \"ax\": 0.12,\n  \"ay\": -0.05,\n  \"az\": 9.78,\n  \"fall\": 0,\n  \"hr\": null,\n  \"spo2\": null,\n  \"ecg_lo\": 0,\n  \"status\": \"normal\",\n  \"confidence\": 0.93,\n  \"seq\": 2001,\n  \"ch\": 11,\n  \"rate\": 200,\n  \"rssi\": -58,\n  \"id\": 30,\n  \"patient_id\": 1001,\n  \"received_at\": \"2026-12-02T23:05:21.440596Z\"\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201', () => pm.response.to.have.status(201));",
+                  "pm.test('hr and spo2 null', () => { pm.expect(pm.response.json().hr).to.be.null; pm.expect(pm.response.json().spo2).to.be.null; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "No token (401)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/device/measurements",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "device",
+                "measurements"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": 1001,\n  \"new_patient\": false,\n  \"seq\": 2001,\n  \"t\": 36.6,\n  \"ax\": 0.12,\n  \"ay\": -0.05,\n  \"az\": 9.78,\n  \"fall\": 0,\n  \"hr\": 72,\n  \"spo2\": 97,\n  \"ecg_lo\": 0,\n  \"ch\": 11,\n  \"rate\": 200,\n  \"rssi\": -58,\n  \"status\": \"normal\",\n  \"confidence\": 0.93\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [
+            {
+              "name": "401 Unauthorized",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/device/measurements",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "device",
+                    "measurements"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"patient_id\": 1001,\n  \"new_patient\": false,\n  \"seq\": 2001,\n  \"t\": 36.6,\n  \"ax\": 0.12,\n  \"ay\": -0.05,\n  \"az\": 9.78,\n  \"fall\": 0,\n  \"hr\": 72,\n  \"spo2\": 97,\n  \"ecg_lo\": 0,\n  \"ch\": 11,\n  \"rate\": 200,\n  \"rssi\": -58,\n  \"status\": \"normal\",\n  \"confidence\": 0.93\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"invalid or missing device token\"\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Device calling GET (403)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/patients",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "patients"
+              ]
+            },
+            "description": "Device tokens are refused on frontend routes."
+          },
+          "response": [
+            {
+              "name": "403 Forbidden",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/patients",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "patients"
+                  ]
+                }
+              },
+              "status": "Forbidden",
+              "code": 403,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"device tokens are not allowed on frontend routes\"\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": "",
+      "auth": {
+        "type": "bearer",
+        "bearer": [
+          {
+            "key": "token",
+            "value": "{{access_token}}",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ECG",
+      "item": [
+        {
+          "name": "ECG batch (201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/device/ecg",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "device",
+                "ecg"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patient_id\": 1001,\n  \"sample_rate\": 250,\n  \"samples\": [\n    2048,\n    2050,\n    2061,\n    2140,\n    2950,\n    1890,\n    2030,\n    2048,\n    2100,\n    2180,\n    2120,\n    2048\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "201 Created",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/device/ecg",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "device",
+                    "ecg"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"patient_id\": 1001,\n  \"sample_rate\": 250,\n  \"samples\": [\n    2048,\n    2050,\n    2061,\n    2140,\n    2950,\n    1890,\n    2030,\n    2048,\n    2100,\n    2180,\n    2120,\n    2048\n  ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"id\": 6,\n  \"patient_id\": 1001,\n  \"received_at\": \"2026-12-02T23:05:21.450540Z\",\n  \"sample_rate\": 250\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201', () => pm.response.to.have.status(201));",
+                  "pm.test('no samples echoed', () => pm.expect(pm.response.json()).to.not.have.property('samples'));"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": "",
+      "auth": {
+        "type": "bearer",
+        "bearer": [
+          {
+            "key": "token",
+            "value": "{{access_token}}",
+            "type": "string"
+          }
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "access_token",
+      "value": ""
+    },
+    {
+      "key": "new_patient_id",
+      "value": ""
+    }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  }
+}

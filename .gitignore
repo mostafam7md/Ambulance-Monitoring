@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+bridge/.env
+data/
+*.pem
+*.postman_environment.json
+!*.example.postman_environment.json
+certs/
+.pytest_cache/

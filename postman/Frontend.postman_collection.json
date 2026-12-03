@@ -1,0 +1,867 @@
+{
+  "info": {
+    "_postman_id": "91b160ef-c1c5-486a-898f-0fcdabe22157",
+    "name": "Ambulance Monitoring – Frontend",
+    "description": "Frontend API (open on localhost, no auth). Set `base_url` in the environment. HTTPS: add certs/ca.pem under Settings → Certificates → CA certificates, or use the mkcert CA.\n\nSending a device token to any of these routes returns 403.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Patients",
+      "item": [
+        {
+          "name": "List patients",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/patients?limit=20&offset=0",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "patients"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "20"
+                },
+                {
+                  "key": "offset",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "Paged patient list. `status` is the status of the latest measurement (null if none). Order: emergency → at_risk → normal → null, then newest activity first. limit: 1–100 (default 20)."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/patients?limit=20&offset=0",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "patients"
+                  ],
+                  "query": [
+                    {
+                      "key": "limit",
+                      "value": "20"
+                    },
+                    {
+                      "key": "offset",
+                      "value": "0"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"items\": [\n    {\n      \"id\": 1003,\n      \"name\": \"Aiko Tanaka\",\n      \"age\": 71,\n      \"status\": \"emergency\"\n    },\n    {\n      \"id\": 1005,\n      \"name\": \"Priya Nair\",\n      \"age\": 63,\n      \"status\": \"at_risk\"\n    },\n    {\n      \"id\": 1004,\n      \"name\": \"Ibrahim Yusuf\",\n      \"age\": 46,\n      \"status\": \"at_risk\"\n    },\n    {\n      \"id\": 1002,\n      \"name\": \"Tomas Berg\",\n      \"age\": 34,\n      \"status\": \"at_risk\"\n    },\n    {\n      \"id\": 1001,\n      \"name\": \"Maria Lopez\",\n      \"age\": 58,\n      \"status\": \"normal\"\n    }\n  ],\n  \"total\": 5,\n  \"limit\": 20,\n  \"offset\": 0\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const page = pm.response.json();",
+                  "pm.test('page shape', () => pm.expect(page).to.have.all.keys('items','total','limit','offset'));",
+                  "pm.test('item shape', () => pm.expect(page.items[0]).to.have.all.keys('id','name','age','status'));",
+                  "const rank = {emergency:0, at_risk:1, normal:2};",
+                  "const r = page.items.map(i => i.status in rank ? rank[i.status] : 3);",
+                  "pm.test('ordered by severity', () => pm.expect(r).to.eql([...r].sort((a,b)=>a-b)));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Patient details",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/patients/{{patient_id}}?limit=20&offset=0",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "patients",
+                "{{patient_id}}"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "20"
+                },
+                {
+                  "key": "offset",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "Patient info + `current_measurement` (latest reading) + `patient_history` (paged with limit/offset, newest → oldest, excludes the current reading)."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/patients/{{patient_id}}?limit=20&offset=0",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "patients",
+                    "{{patient_id}}"
+                  ],
+                  "query": [
+                    {
+                      "key": "limit",
+                      "value": "20"
+                    },
+                    {
+                      "key": "offset",
+                      "value": "0"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"id\": 1004,\n  \"name\": \"Ibrahim Yusuf\",\n  \"age\": 46,\n  \"weight\": 90.0,\n  \"height\": 178.0,\n  \"created_at\": \"2026-12-02T22:40:18.953804Z\",\n  \"current_measurement\": {\n    \"t\": 36.8,\n    \"ax\": 0.12,\n    \"ay\": -0.05,\n    \"az\": 9.78,\n    \"fall\": 0,\n    \"hr\": 96,\n    \"spo2\": 97,\n    \"ecg_lo\": 0,\n    \"status\": \"at_risk\",\n    \"confidence\": 0.79,\n    \"seq\": 1004,\n    \"ch\": 6,\n    \"rate\": 200,\n    \"rssi\": -62,\n    \"id\": 20,\n    \"patient_id\": 1004,\n    \"received_at\": \"2026-12-02T23:05:18.953804Z\"\n  },\n  \"patient_history\": {\n    \"items\": [\n      {\n        \"t\": 36.9,\n        \"ax\": 0.12,\n        \"ay\": -0.05,\n        \"az\": 9.78,\n        \"fall\": 0,\n        \"hr\": 104,\n        \"spo2\": 97,\n        \"ecg_lo\": 0,\n        \"status\": \"at_risk\",\n        \"confidence\": 0.83,\n        \"seq\": 1003,\n        \"ch\": 1,\n        \"rate\": 200,\n        \"rssi\": -62,\n        \"id\": 19,\n        \"patient_id\": 1004,\n        \"received_at\": \"2026-12-02T23:00:18.953804Z\"\n      },\n      {\n        \"t\": 36.9,\n        \"ax\": 14.2,\n        \"ay\": 6.1,\n        \"az\": 27.5,\n        \"fall\": 1,\n        \"hr\": 118,\n        \"spo2\": 96,\n        \"ecg_lo\": 0,\n        \"status\": \"emergency\",\n        \"confidence\": 0.97,\n        \"seq\": 1002,\n        \"ch\": 11,\n        \"rate\": 200,\n        \"rssi\": -52,\n        \"id\": 18,\n        \"patient_id\": 1004,\n        \"received_at\": \"2026-12-02T22:55:18.953804Z\"\n      },\n      {\n        \"t\": 36.8,\n        \"ax\": 0.12,\n        \"ay\": -0.05,\n        \"az\": 9.78,\n        \"fall\": 0,\n        \"hr\": 78,\n        \"spo2\": 98,\n        \"ecg_lo\": 0,\n        \"status\": \"normal\",\n        \"confidence\": 0.93,\n        \"seq\": 1001,\n        \"ch\": 6,\n        \"rate\": 200,\n        \"rssi\": -65,\n        \"id\": 17,\n        \"patient_id\": 1004,\n        \"received_at\": \"2026-12-02T22:50:18.953804Z\"\n      },\n      {\n        \"t\": 36.8,\n        \"ax\": 0.12,\n        \"ay\": -0.05,\n        \"az\": 9.78,\n        \"fall\": 0,\n        \"hr\": 76,\n        \"spo2\": 98,\n        \"ecg_lo\": 0,\n        \"status\": \"normal\",\n        \"confidence\": 0.94,\n        \"seq\": 1000,\n        \"ch\": 1,\n        \"rate\": 200,\n        \"rssi\": -55,\n        \"id\": 16,\n        \"patient_id\": 1004,\n        \"received_at\": \"2026-12-02T22:45:18.953804Z\"\n      }\n    ],\n    \"total\": 4,\n    \"limit\": 20,\n    \"offset\": 0\n  }\n}"
+            },
+            {
+              "name": "404 Not Found",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/patients/999999",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "patients",
+                    "999999"
+                  ]
+                }
+              },
+              "status": "Not Found",
+              "code": 404,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"patient 999999 not found\",\n  \"patient_id\": 999999\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json();",
+                  "pm.test('has current_measurement with status', () => pm.expect(d.current_measurement.status).to.be.oneOf(['normal','at_risk','emergency']));",
+                  "const ids = d.patient_history.items.map(h => h.id);",
+                  "pm.test('history excludes current', () => pm.expect(ids).to.not.include(d.current_measurement.id));",
+                  "pm.test('history newest → oldest', () => pm.expect(ids).to.eql([...ids].sort((a,b)=>b-a)));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Patient details – unknown id (404)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/patients/999999",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "patients",
+                "999999"
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update patient (PATCH)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/patients/{{patient_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "patients",
+                "{{patient_id}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"weight\": 90,\n  \"height\": 178\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Updates name, age, weight, height. Omitted fields are unchanged; `null` clears a field."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/patients/{{patient_id}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "patients",
+                    "{{patient_id}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"weight\": 90,\n  \"height\": 178\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"id\": 1004,\n  \"name\": \"Ibrahim Yusuf\",\n  \"age\": 46,\n  \"weight\": 90.0,\n  \"height\": 178.0,\n  \"created_at\": \"2026-12-02T22:40:18.953804Z\"\n}"
+            },
+            {
+              "name": "422 Unprocessable Entity",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/patients/{{patient_id}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "patients",
+                    "{{patient_id}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"age\": \"old\",\n  \"status\": \"normal\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Unprocessable Content",
+              "code": 422,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": [\n    {\n      \"type\": \"int_parsing\",\n      \"loc\": [\n        \"body\",\n        \"age\"\n      ],\n      \"msg\": \"Input should be a valid integer, unable to parse string as an integer\",\n      \"input\": \"old\"\n    },\n    {\n      \"type\": \"extra_forbidden\",\n      \"loc\": [\n        \"body\",\n        \"status\"\n      ],\n      \"msg\": \"Extra inputs are not permitted\",\n      \"input\": \"normal\"\n    }\n  ]\n}"
+            },
+            {
+              "name": "404 Not Found",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/patients/999999",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "patients",
+                    "999999"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"age\": 40\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Not Found",
+              "code": 404,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"patient 999999 not found\",\n  \"patient_id\": 999999\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('weight updated', () => pm.expect(pm.response.json().weight).to.eql(90));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update patient – null clears a field",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/patients/1001",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "patients",
+                "1001"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "`null` clears the field. The next request restores it."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('name cleared', () => pm.expect(pm.response.json().name).to.be.null);",
+                  "pm.test('other fields kept', () => pm.expect(pm.response.json()).to.have.property('age'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update patient – restore name",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/patients/1001",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "patients",
+                "1001"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Maria Lopez\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('name restored', () => pm.expect(pm.response.json().name).to.eql('Maria Lopez'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update patient – bad body (422)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/patients/{{patient_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "patients",
+                "{{patient_id}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"age\": \"old\",\n  \"status\": \"normal\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Wrong type and a field that cannot be edited → 422."
+          },
+          "response": [
+            {
+              "name": "422 Unprocessable Entity",
+              "originalRequest": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/patients/{{patient_id}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "patients",
+                    "{{patient_id}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"age\": \"old\",\n  \"status\": \"normal\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Unprocessable Content",
+              "code": 422,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": [\n    {\n      \"type\": \"int_parsing\",\n      \"loc\": [\n        \"body\",\n        \"age\"\n      ],\n      \"msg\": \"Input should be a valid integer, unable to parse string as an integer\",\n      \"input\": \"old\"\n    },\n    {\n      \"type\": \"extra_forbidden\",\n      \"loc\": [\n        \"body\",\n        \"status\"\n      ],\n      \"msg\": \"Extra inputs are not permitted\",\n      \"input\": \"normal\"\n    }\n  ]\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('422', () => pm.response.to.have.status(422));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update patient – unknown id (404)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/patients/999999",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "patients",
+                "999999"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"age\": 40\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": ""
+    },
+    {
+      "name": "ECG",
+      "item": [
+        {
+          "name": "ECG batches",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/patients/{{patient_id}}/ecg?limit=20&offset=0",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "patients",
+                "{{patient_id}}",
+                "ecg"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "20"
+                },
+                {
+                  "key": "offset",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "ECG batches, newest first; each has the full `samples` array (0–4095)."
+          },
+          "response": [
+            {
+              "name": "200 OK (samples shortened)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/patients/{{patient_id}}/ecg?limit=20&offset=0",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "patients",
+                    "{{patient_id}}",
+                    "ecg"
+                  ],
+                  "query": [
+                    {
+                      "key": "limit",
+                      "value": "20"
+                    },
+                    {
+                      "key": "offset",
+                      "value": "0"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"items\": [\n    {\n      \"id\": 4,\n      \"patient_id\": 1004,\n      \"received_at\": \"2026-12-02T23:05:18.953804Z\",\n      \"sample_rate\": 250,\n      \"samples\": [\n        2061,\n        2053,\n        2051,\n        2044,\n        2046,\n        2046,\n        2048,\n        2049,\n        2047,\n        2044,\n        2055,\n        2050\n      ]\n    }\n  ],\n  \"total\": 1,\n  \"limit\": 20,\n  \"offset\": 0\n}"
+            },
+            {
+              "name": "404 Not Found",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/patients/999999/ecg",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "patients",
+                    "999999",
+                    "ecg"
+                  ]
+                }
+              },
+              "status": "Not Found",
+              "code": 404,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"detail\": \"patient 999999 not found\",\n  \"patient_id\": 999999\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json().items[0];",
+                  "pm.test('samples are 0–4095', () => b.samples.forEach(s => pm.expect(s).to.be.within(0, 4095)));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ECG – unknown id (404)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/patients/999999/ecg",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "patients",
+                "999999",
+                "ecg"
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": ""
+    },
+    {
+      "name": "Live",
+      "item": [
+        {
+          "name": "Fallback: current measurement (poll)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/patients/{{patient_id}}?limit=1&offset=0",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "patients",
+                "{{patient_id}}"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "1"
+                },
+                {
+                  "key": "offset",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "Fallback when the WebSocket is unavailable: poll this and read `current_measurement`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('current_measurement present', () => pm.expect(pm.response.json().current_measurement).to.be.an('object'));"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": "**Live channel (WebSocket).** Postman's collection format cannot store WebSocket requests, so create it by hand:\n\n1. New → WebSocket.\n2. URL: `wss://localhost:8443/ws/patients/1004` (use your base_url host).\n3. Connect. The current measurement arrives at once, then every new reading for that patient, in the same shape as `current_measurement`.\n4. Send a measurement from the ESP / Bridge collection (the Emergency request posts for patient 1003, so connect to /ws/patients/1003) and watch it arrive.\n\nAn unknown id stays connected and starts receiving once that patient's first reading arrives. A device token or a browser Origin not in CORS_ORIGINS is refused with HTTP 403. If the socket fails, use the fallback request in this folder."
+    }
+  ],
+  "variable": [
+    {
+      "key": "patient_id",
+      "value": "1004"
+    }
+  ],
+  "auth": {
+    "type": "noauth"
+  }
+}

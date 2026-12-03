@@ -1,0 +1,3 @@
+-r requirements.txt
+-r bridge/requirements.txt
+pytest>=8.3

@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Frontend Developer Guide</title>
+<meta name="footer" content="Ambulance Patient Monitoring Backend · Frontend developer guide">
+<link rel="stylesheet" href="style.css">
+</head><body>
+
+<h1>Frontend Developer Guide</h1>
+<p class="subtitle">Ambulance Patient Monitoring Backend · what the hospital dashboard needs to know</p>
+
+<h2>The idea in one paragraph</h2>
+<p>An ESP32 in the ambulance reads the patient's sensors, runs a model and decides a status: <strong>normal</strong>, <strong>at_risk</strong> or <strong>emergency</strong>. Every reading reaches the backend on the hospital PC within a second. The dashboard shows the patients waiting to arrive, most urgent first, and for each patient the current reading, its history and the ECG waveform, so staff can prepare the operating room, drugs or team before the ambulance arrives.</p>
+
+<h2>Where the API reference is</h2>
+<div class="box">
+  <p class="box-title">Postman collection: <code>postman/Frontend.postman_collection.json</code></p>
+  <p>Every request the frontend needs is in this collection, with real saved responses (success and error) and test scripts that describe the rules. Treat it as the API reference.</p>
+  <ol>
+    <li>In Postman: <strong>Import</strong> → select <code>postman/Frontend.postman_collection.json</code> and <code>postman/local.example.postman_environment.json</code>.</li>
+    <li>Select the environment <strong>“Ambulance Monitoring – local”</strong> (top right). Only <code>base_url</code> is needed for the frontend: <code>https://localhost:8443</code>.</li>
+    <li>Open any request and look at its <strong>Examples</strong> to see the exact response shape.</li>
+    <li>The <strong>Live</strong> folder explains the live (WebSocket) connection and contains the fallback request.</li>
+  </ol>
+  <p>While the backend is running, the same information is also browsable at <code>https://localhost:8443/docs</code>.</p>
+</div>
+
+<h2>Before you start</h2>
+<ul>
+<li><strong>Backend running on the same PC</strong> at <code>https://localhost:8443</code> (the backend operator starts it; see Getting-Started-Windows.pdf). Read the base address from your app's configuration; do not hard-code it.</li>
+<li><strong>Trusted certificate.</strong> Open <code>https://localhost:8443/health</code> in the browser. It must show <code>{"status":"ok"}</code> <em>without</em> a certificate warning. If there is a warning, the backend PC needs mkcert (see the getting-started guide); live updates will not connect until then.</li>
+<li><strong>Allowed address for your dev server.</strong> By default the backend accepts pages served from <code>http://localhost:5173</code>, <code>https://localhost:5173</code>, <code>http://localhost:3000</code> and <code>https://localhost:3000</code>. Use <code>localhost</code>, not <code>127.0.0.1</code>. If your app runs anywhere else, ask the backend operator to add its exact origin to <code>CORS_ORIGINS</code> in the backend <code>.env</code> and restart. Otherwise the browser reports a CORS error and live updates are refused.</li>
+<li><strong>No login and no token.</strong> Do not send an <code>Authorization</code> header. Requests that carry a token are treated as a device and refused (403).</li>
+</ul>
+
+<h2>Screens and the data behind them</h2>
+<table>
+<tr><th style="width:22%">Screen</th><th>What to show</th><th style="width:30%">Collection request</th></tr>
+<tr><td class="k">Patient list</td><td>Each patient's id, name, age and current status. The list already comes sorted: emergency → at_risk → normal → patients with no reading yet, then the most recent activity. Keep that order.</td><td>Patients → List patients</td></tr>
+<tr><td class="k">Patient page</td><td>Patient info, the <strong>current reading</strong> at the top, and the <strong>history</strong> below (newest first, without the current reading). Every history row has its own status.</td><td>Patients → Patient details</td></tr>
+<tr><td class="k">Edit patient</td><td>A form for name, age, weight (kg) and height (cm).</td><td>Patients → Update patient</td></tr>
+<tr><td class="k">ECG view</td><td>The waveform of the latest ECG batches.</td><td>ECG → ECG batches</td></tr>
+<tr><td class="k">Live updates</td><td>New readings for the open patient, as they arrive.</td><td>Live folder (description)</td></tr>
+</table>
+
+<h3>Rules that affect the UI</h3>
+<ul>
+<li><strong>New patients have no name yet.</strong> The ambulance creates a patient with only an id; name, age, weight and height are empty (<code>null</code>) until staff fill them in. Show something like “Unknown patient #1006” and offer the edit form.</li>
+<li><strong>Editing:</strong> send only the fields that changed. A field you leave out keeps its value; a field sent as <code>null</code> is cleared. Only name, age, weight and height can be edited.</li>
+<li><strong>Lists are paged</strong>: the patient list, the patient's history and the ECG batches. Each page contains <code>items</code>, <code>total</code>, <code>limit</code> and <code>offset</code>. The default page is 20 items and the maximum is 100. Use <code>total</code> to build “load more” or page buttons.</li>
+<li><strong>Headers:</strong> send <code>Content-Type: application/json</code> with the edit request and no other custom headers; the backend's browser rules allow only that header and only reading and editing.</li>
+<li><strong>Times are UTC</strong> in ISO-8601 with a trailing <code>Z</code> (for example <code>received_at</code>). Convert to the hospital's local time before showing them.</li>
+<li>A patient with no readings yet has status <code>null</code> and an empty current reading. Show “waiting for first reading”.</li>
+</ul>
+
+<h2>The fields of a reading</h2>
+<table>
+<tr><th style="width:15%">Field</th><th style="width:22%">Meaning</th><th>How to show it</th></tr>
+<tr><td class="k">status</td><td>Model's decision</td><td><code>normal</code> / <code>at_risk</code> / <code>emergency</code>. Suggested colours: green / amber / red. This is the most important value on every screen.</td></tr>
+<tr><td class="k">confidence</td><td>Model certainty, 0–1</td><td>As a percentage next to the status, e.g. 0.93 → 93 %.</td></tr>
+<tr><td class="k">t</td><td>Body temperature, °C</td><td>One decimal. Normal range about 35–38 °C.</td></tr>
+<tr><td class="k">hr</td><td>Heart rate, beats/min</td><td>Normal 60–100. <code>null</code> means no finger on the sensor: show “—” or “no finger”, not 0.</td></tr>
+<tr><td class="k">spo2</td><td>Blood oxygen, %</td><td>Normal 95–100. <code>null</code> means no finger on the sensor, as above.</td></tr>
+<tr><td class="k">fall</td><td>Fall detected, 0 or 1</td><td>1 → show a clear “Fall detected” alert.</td></tr>
+<tr><td class="k">ecg_lo</td><td>ECG electrode off, 0 or 1</td><td>1 → show “ECG electrode disconnected”; the ECG waveform is not meaningful then.</td></tr>
+<tr><td class="k">ax, ay, az</td><td>Acceleration, m/s²</td><td>Usually not shown (about 9.8 on <code>az</code> at rest). Useful for a motion graph only.</td></tr>
+<tr><td class="k">rssi, ch, rate, seq</td><td>Radio and message details</td><td>Technical. Optionally show <code>rssi</code> (signal strength, e.g. −58 dBm) in a small status bar.</td></tr>
+<tr><td class="k">received_at</td><td>When the hospital received it (UTC)</td><td>“Last update: 2 s ago”.</td></tr>
+<tr><td class="k">id, patient_id</td><td>Reading id, patient id</td><td>Not shown; <code>id</code> grows with every reading, so a higher id is always newer.</td></tr>
+</table>
+
+<h2>Live updates and the fallback</h2>
+<p>For the patient page that is open, open <strong>one live connection for that patient</strong> (a WebSocket; the address is in the Live folder of the collection). How it behaves:</p>
+<ol>
+<li><strong>Right after connecting</strong> you receive the current reading, so the page is correct even if it was loaded a moment earlier.</li>
+<li>After that you receive <strong>every new reading</strong> for that patient, as a JSON message with exactly the same fields as the current reading in the patient details.</li>
+<li>When a new reading arrives: show it as the current reading and move the previous current reading to the top of the history list.</li>
+<li>History is <strong>not</strong> sent over the live connection; load it with the patient-details request.</li>
+<li>The connection for a patient that does not exist yet stays open and starts sending once the ambulance sends that patient's first reading.</li>
+<li>Your app should not send messages on this connection; they are ignored.</li>
+<li><strong>If the connection closes</strong> (backend restart, network, or close code 1013 “too slow”), reconnect after about 2 seconds. Until it is back, refresh the page data with the patient-details request every few seconds. That request is the <strong>fallback</strong> (also in the Live folder).</li>
+</ol>
+<pre>function watchPatient(liveUrl, render, refreshFromRest) {
+  let ws, poll, retry;
+  const connect = () =&gt; {
+    ws = new WebSocket(liveUrl);                      // address from the collection's Live folder
+    ws.onopen    = () =&gt; clearInterval(poll);
+    ws.onmessage = (e) =&gt; render(JSON.parse(e.data)); // same shape as the current reading
+    ws.onclose   = () =&gt; {
+      clearInterval(poll);
+      poll  = setInterval(refreshFromRest, 3000);     // fallback: patient-details request
+      retry = setTimeout(connect, 2000);              // and try to reconnect
+    };
+  };
+  connect();
+  return () =&gt; {                                      // call when leaving the page
+    clearInterval(poll); clearTimeout(retry);
+    ws.onclose = null; ws.close();
+  };
+}</pre>
+<p>The patient <strong>list</strong> has no live connection. Refresh it every few seconds while it is visible.</p>
+
+<h2>Drawing the ECG</h2>
+<ul>
+<li>Each ECG batch is about <strong>one second</strong> of waveform: <code>samples</code> is a list of numbers from 0 to 4095 (the sensor's 12-bit reading) and <code>sample_rate</code> is how many samples per second (normally 250).</li>
+<li>Draw it as a line chart: the x position of sample <em>i</em> is <code>i / sample_rate</code> seconds; the y value is the sample. A resting line sits near 2048.</li>
+<li>Batches come newest first. To show the last few seconds, take several batches and draw them oldest → newest one after another.</li>
+<li>ECG is <strong>not</strong> pushed live. While the ECG view is open, ask for the newest batch about once per second.</li>
+<li>If the current reading has <code>ecg_lo = 1</code>, the electrode is off and the line is flat: show a warning instead of the chart.</li>
+</ul>
+
+<h2>Errors to handle</h2>
+<table>
+<tr><th style="width:12%">Code</th><th style="width:30%">Meaning</th><th>What to do</th></tr>
+<tr><td class="k">404</td><td>Patient does not exist</td><td>Show “patient not found” and go back to the list.</td></tr>
+<tr><td class="k">422</td><td>Invalid input (e.g. text in the age field)</td><td>Show the message from <code>detail</code> next to the form field it names.</td></tr>
+<tr><td class="k">403</td><td>A token was sent; on the live connection also: the page's origin is not allowed</td><td>Remove the <code>Authorization</code> header; ask for your origin to be added to <code>CORS_ORIGINS</code>.</td></tr>
+<tr><td class="k">CORS error</td><td>The page's origin is not allowed (normal requests show this in the browser console instead of a 403)</td><td>Ask for your exact origin to be added to <code>CORS_ORIGINS</code>.</td></tr>
+<tr><td class="k">No response</td><td>Backend not running or certificate not trusted</td><td>Show “backend offline”, retry every few seconds.</td></tr>
+</table>
+
+<h2>Checklist</h2>
+<ul>
+<li>Base address in configuration, <code>https://</code> and <code>wss://</code> (never plain http/ws).</li>
+<li>No <code>Authorization</code> header on any request.</li>
+<li>Patient list kept in the server's order; status colours; “Unknown patient #id” for new patients.</li>
+<li>Patient page: current reading on top, history below, live connection with reconnect and fallback.</li>
+<li><code>null</code> heart rate / SpO2 shown as “no finger”, <code>fall</code> and <code>ecg_lo</code> alerts visible.</li>
+<li>Times converted from UTC; paging uses <code>total</code>.</li>
+</ul>
+
+</body></html>

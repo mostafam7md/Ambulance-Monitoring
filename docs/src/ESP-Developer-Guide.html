@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>ESP Developer Guide</title>
+<meta name="footer" content="Ambulance Patient Monitoring Backend · ESP developer guide">
+<link rel="stylesheet" href="style.css">
+</head><body>
+
+<h1>ESP Developer Guide</h1>
+<p class="subtitle">Ambulance Patient Monitoring Backend · what the ESP32 firmware must send</p>
+
+<h2>Your part in one picture</h2>
+<pre>Sensors ──▶ ESP32: read sensors, run the model, print ONE JSON line per reading on USB Serial
+                 │  USB cable (115200 baud)
+                 ▼
+            Bridge on the hospital PC (python -m bridge)  ── HTTPS, login, retries ──▶ Backend</pre>
+<p>The firmware only <strong>prints text lines on <code>Serial</code></strong>. It needs no Wi-Fi, no HTTP, no certificates and no passwords: the bridge program on the PC reads the USB port, logs in to the backend with its own credentials and delivers every line. If the backend is down, the bridge keeps up to 1000 readings in memory (a few minutes) and retries; after that the oldest are dropped.</p>
+
+<h2>Serial settings</h2>
+<table>
+<tr><th style="width:26%">Setting</th><th>Value</th></tr>
+<tr><td class="k">Baud rate</td><td><code>Serial.begin(115200)</code>, the bridge's <code>SERIAL_BAUD</code> must be the same</td></tr>
+<tr><td class="k">One reading</td><td>One complete JSON object on <strong>one line</strong>, ended with a newline (<code>serializeJson(doc, Serial); Serial.println();</code>)</td></tr>
+<tr><td class="k">Encoding</td><td>UTF-8 / plain ASCII. Maximum 256 KB per line</td></tr>
+<tr><td class="k">Debug prints</td><td>Allowed. Plain text lines are ignored by the bridge. Never print a debug line that starts with <code>{</code> or is itself JSON (such as a bare number).</td></tr>
+<tr><td class="k">Line types</td><td>Every JSON line has a <code>"type"</code>: <code>"measurement"</code> or <code>"ecg"</code>. Any other type is dropped.</td></tr>
+</table>
+
+<h2>Measurement line</h2>
+<p>Send one measurement line per reading (for example every 200 ms). <strong>All fields below are required in every line</strong>, in any order. Extra fields are rejected, so do not add others.</p>
+<pre>{"type":"measurement","patient_id":1006,"new_patient":false,"seq":1204,"t":36.6,
+ "ax":0.12,"ay":-0.05,"az":9.78,"fall":0,"hr":72,"spo2":97,"ecg_lo":0,
+ "ch":11,"rate":200,"rssi":-58,"status":"normal","confidence":0.93}</pre>
+<table>
+<tr><th style="width:15%">Field</th><th style="width:18%">Type</th><th>Rule</th></tr>
+<tr><td class="k">type</td><td>text</td><td>Always <code>"measurement"</code></td></tr>
+<tr><td class="k">patient_id</td><td>integer ≥ 1</td><td>The patient this reading belongs to (see “Patient id rules” below)</td></tr>
+<tr><td class="k">new_patient</td><td>true / false</td><td>A real JSON boolean, not <code>"true"</code> and not <code>1</code></td></tr>
+<tr><td class="k">seq</td><td>integer</td><td>Message counter, +1 per message</td></tr>
+<tr><td class="k">t</td><td>number, °C</td><td>DS18B20. <strong>Never send −127 or 85.0</strong> (sensor error codes): the whole reading is rejected. Skip the reading or read the sensor again.</td></tr>
+<tr><td class="k">ax, ay, az</td><td>numbers, m/s²</td><td>MPU6050</td></tr>
+<tr><td class="k">fall</td><td>0 or 1</td><td>1 = fall detected</td></tr>
+<tr><td class="k">hr</td><td>integer or <code>null</code></td><td>MAX30102 heart rate. No finger on the sensor → <code>null</code> (not 0, not −1)</td></tr>
+<tr><td class="k">spo2</td><td>integer or <code>null</code></td><td>MAX30102 SpO2 %. No finger → <code>null</code></td></tr>
+<tr><td class="k">ecg_lo</td><td>0 or 1</td><td>AD8232 leads-off: 1 if LO+ or LO− is high</td></tr>
+<tr><td class="k">ch</td><td>integer</td><td>Radio channel (1, 6 or 11)</td></tr>
+<tr><td class="k">rate</td><td>integer, ms</td><td>Send interval</td></tr>
+<tr><td class="k">rssi</td><td>integer, dBm</td><td>Signal strength, negative (e.g. −58)</td></tr>
+<tr><td class="k">status</td><td>text</td><td>The model's result, exactly <code>"normal"</code>, <code>"at_risk"</code> or <code>"emergency"</code> (lowercase)</td></tr>
+<tr><td class="k">confidence</td><td>number 0–1</td><td>The model's certainty, e.g. 0.93</td></tr>
+</table>
+<p>Numbers must be real numbers: <strong>never NaN or Infinity</strong> (a failed sensor read often returns NaN). ArduinoJson writes NaN as <code>null</code>, which the backend rejects (422) for every field except <code>hr</code> and <code>spo2</code>; a raw <code>nan</code> printed with <code>Serial.print</code> is dropped by the bridge. Check with <code>isnan()</code> and skip the reading.</p>
+
+<h2>Patient id rules</h2>
+<table>
+<tr><th style="width:44%">What the ESP sends</th><th>What happens</th></tr>
+<tr><td class="k"><code>new_patient: true</code> and the id is new</td><td>Patient created, reading saved</td></tr>
+<tr><td class="k"><code>new_patient: true</code> but the id already exists</td><td><strong>Rejected</strong> (409); this reading is lost</td></tr>
+<tr><td class="k"><code>new_patient: false</code> and the id exists</td><td>Reading added to that patient</td></tr>
+<tr><td class="k"><code>new_patient: false</code> but the id is unknown</td><td>Patient created automatically, reading saved</td></tr>
+</table>
+<ul>
+<li>Send <code>new_patient: true</code> only on the <strong>first</strong> reading of a new patient, then <code>false</code> for every following reading.</li>
+<li>Each patient needs an id that was <strong>never used before</strong>. Keep the last used id and the “first reading sent” flag in flash (ESP32 <code>Preferences</code>), so a restart in the middle of a trip does not send <code>true</code> again for the same patient or reuse an old id.</li>
+<li>Name, age, weight and height are entered later by the hospital staff in the dashboard; the ESP never sends them.</li>
+</ul>
+
+<h2>ECG line</h2>
+<p>The AD8232 waveform is too fast to put in every measurement. Collect it and send <strong>one ECG line per second</strong>:</p>
+<pre>{"type":"ecg","patient_id":1006,"sample_rate":250,"samples":[2048,2051,2110,2650,1900, … 250 values …]}</pre>
+<table>
+<tr><th style="width:18%">Field</th><th>Rule</th></tr>
+<tr><td class="k">patient_id</td><td>Same id as the measurements. An unknown id is created automatically. No <code>new_patient</code> field here.</td></tr>
+<tr><td class="k">sample_rate</td><td>Samples per second, e.g. 250</td></tr>
+<tr><td class="k">samples</td><td>Integers 0–4095 (ESP32 12-bit <code>analogRead</code>), 1 to 10 000 values. One second at 250 Hz = 250 values.</td></tr>
+</table>
+<p class="small">Bandwidth check: a measurement every 200 ms plus one ECG line per second is about 3 KB/s; 115200 baud carries about 11 KB/s.</p>
+
+<h2>Arduino example (ArduinoJson 7)</h2>
+<pre>#include &lt;ArduinoJson.h&gt;
+
+const int  ECG_PIN = 34, LO_PLUS = 32, LO_MINUS = 33, ECG_RATE = 250;
+long     patientId   = 1006;    // new id per patient, kept in Preferences
+bool     newPatient  = true;    // true only until the first reading is sent
+uint32_t seq         = 0;
+int      ecgBuf[ECG_RATE];
+int      ecgCount    = 0;
+uint32_t nextEcgUs   = 0;
+
+void setup() {
+  Serial.setTxBufferSize(4096);           // printing must not pause ECG sampling (arduino-esp32 core 3.x)
+  Serial.begin(115200);
+  pinMode(LO_PLUS, INPUT);
+  pinMode(LO_MINUS, INPUT);
+  // mpu.setAccelerometerRange(MPU6050_RANGE_8_G);  // needed for fall detection above 2 g
+  nextEcgUs = micros();                   // start ECG timing now, not from boot
+}
+
+void sendMeasurement(float t, float ax, float ay, float az, int fall, bool fingerOn,
+                     int hr, int spo2, const char* status, float confidence,
+                     int ch, int rate, int rssi) {
+  if (isnan(t) || t == -127.0f || t == 85.0f) return;   // sensor error: skip this reading
+  JsonDocument doc;
+  doc["type"] = "measurement";
+  doc["patient_id"] = patientId;
+  doc["new_patient"] = newPatient;
+  doc["seq"] = ++seq;
+  doc["t"] = t;  doc["ax"] = ax;  doc["ay"] = ay;  doc["az"] = az;
+  doc["fall"] = fall;
+  if (fingerOn) { doc["hr"] = hr;      doc["spo2"] = spo2; }
+  else          { doc["hr"] = nullptr; doc["spo2"] = nullptr; }
+  doc["ecg_lo"] = (digitalRead(LO_PLUS) || digitalRead(LO_MINUS)) ? 1 : 0;
+  doc["ch"] = ch;  doc["rate"] = rate;  doc["rssi"] = rssi;
+  doc["status"] = status;                 // "normal" | "at_risk" | "emergency"
+  doc["confidence"] = confidence;         // 0..1
+  serializeJson(doc, Serial);
+  Serial.println();
+  newPatient = false;                     // and save this in Preferences
+}
+
+void sampleEcg() {                        // call from loop() as often as possible
+  if ((int32_t)(micros() - nextEcgUs) &lt; 0) return;
+  nextEcgUs += 1000000UL / ECG_RATE;
+  ecgBuf[ecgCount++] = analogRead(ECG_PIN);
+  if (ecgCount &lt; ECG_RATE) return;
+  JsonDocument doc;
+  doc["type"] = "ecg";
+  doc["patient_id"] = patientId;
+  doc["sample_rate"] = ECG_RATE;
+  JsonArray s = doc["samples"].to&lt;JsonArray&gt;();
+  for (int i = 0; i &lt; ECG_RATE; i++) s.add(ecgBuf[i]);
+  serializeJson(doc, Serial);
+  Serial.println();
+  ecgCount = 0;
+}</pre>
+<p class="small">Pin numbers and the model call are examples; keep your own. The important parts are the field names, <code>nullptr</code> for no finger, skipping −127 / 85.0, and one <code>Serial.println()</code> per JSON object.</p>
+
+<h2>Bridge credentials: who creates them</h2>
+<div class="box">
+  <p class="box-title">The firmware never holds CLIENT_ID / CLIENT_SECRET</p>
+  <p>The credentials belong to the <strong>bridge on the PC</strong>, not to the ESP32. Whoever runs the backend PC creates them once, in PowerShell in the project folder:</p>
+  <pre>.\.venv\Scripts\python.exe cli.py device create --name "Ambulance 1"</pre>
+  <ol>
+    <li>It prints <code>CLIENT_ID=dev_…</code> and <code>CLIENT_SECRET=…</code>, once only.</li>
+    <li>Put both lines in <code>bridge\.env</code> on that PC, together with <code>SERIAL_PORT</code> (the ESP32's COM port).</li>
+    <li>Start the bridge: <code>.\.venv\Scripts\python.exe -m bridge</code></li>
+  </ol>
+  <p>If you want your own test setup on your laptop, follow <strong>Getting-Started-Windows.pdf</strong> steps 1–9; step 7 is this command.</p>
+</div>
+
+<h2>Connecting the ESP32 to the hospital PC</h2>
+<ol>
+<li>Plug the ESP32 into the PC with a <strong>data</strong> USB cable (some cables only charge).</li>
+<li>Open <strong>Device Manager → Ports (COM &amp; LPT)</strong> and note the port, e.g. “Silicon Labs CP210x (COM3)” or “USB-SERIAL CH340 (COM5)”. No port? Install the CH340 or CP210x driver for your board.</li>
+<li>Give that COM number to whoever runs the PC; it goes in <code>SERIAL_PORT</code> in <code>bridge\.env</code>, then the bridge is restarted.</li>
+<li>Close the Arduino IDE <strong>Serial Monitor</strong> before the bridge runs: only one program can open a COM port.</li>
+<li>Most ESP32 boards restart once when the bridge opens the port. That is normal.</li>
+</ol>
+
+<h2>How to test your lines</h2>
+<ol>
+<li><strong>Serial Monitor</strong> (115200 baud): check that each reading is one line and looks like the examples above. Then close it.</li>
+<li><strong>Bridge window:</strong> each line produces a result, so you see immediately what the backend thinks:
+<pre>measurement for patient 1006 saved (HTTP 201)
+measurement for patient 1006 rejected (HTTP 422), dropped: {"detail":[{…"loc":["body","t"],"msg":"Value error, temperature -127.0 is a sensor error code"…}]}</pre>
+The text after “dropped:” names the field that was wrong.</li>
+<li><strong>Without the ESP32:</strong> copy some lines from the Serial Monitor into a file <code>readings.jsonl</code> and feed it to the bridge (the backend must be running and <code>bridge\.env</code> must hold the credentials):
+<pre>$env:SERIAL_PORT = '-'
+Get-Content readings.jsonl | .\.venv\Scripts\python.exe -m bridge
+Remove-Item Env:SERIAL_PORT</pre></li>
+<li><strong>Postman:</strong> the <code>postman/ESP-Bridge.postman_collection.json</code> collection shows every accepted and rejected example (normal, at_risk, emergency, new patient, duplicate new patient, temperature −127, no finger, ECG) with the backend's real answers.</li>
+</ol>
+
+<h2>Common mistakes</h2>
+<table>
+<tr><th style="width:42%">Mistake</th><th>Result</th></tr>
+<tr><td class="k">A field missing, e.g. <code>hr</code> left out when there is no finger</td><td>Rejected (422). Send <code>"hr":null</code> instead.</td></tr>
+<tr><td class="k">An extra field, e.g. <code>"battery":80</code></td><td>Rejected (422)</td></tr>
+<tr><td class="k"><code>"new_patient":"true"</code> or <code>1</code></td><td>Rejected (422): must be <code>true</code> / <code>false</code></td></tr>
+<tr><td class="k"><code>"status":"Normal"</code> or <code>"at risk"</code></td><td>Rejected (422): exactly <code>normal</code>, <code>at_risk</code>, <code>emergency</code></td></tr>
+<tr><td class="k">Temperature −127 or 85.0</td><td>Rejected (422)</td></tr>
+<tr><td class="k">NaN in any number</td><td>Rejected (422) or dropped by the bridge</td></tr>
+<tr><td class="k"><code>new_patient:true</code> again after a restart</td><td>Rejected (409), that reading is lost</td></tr>
+<tr><td class="k">One JSON object split over several lines</td><td>Each part is ignored or dropped</td></tr>
+<tr><td class="k">Wrong baud rate</td><td>Garbage on the line, nothing saved</td></tr>
+<tr><td class="k">ECG sample outside 0–4095</td><td>Whole ECG batch rejected (422)</td></tr>
+</table>
+
+<h2>Checklist</h2>
+<ul>
+<li><code>Serial.begin(115200)</code>; one JSON object + <code>Serial.println()</code> per reading.</li>
+<li>Every measurement has all 17 fields (including <code>type</code>), and nothing else.</li>
+<li><code>hr</code> / <code>spo2</code> are <code>null</code> without a finger; −127 / 85.0 temperatures are never sent; no NaN.</li>
+<li><code>new_patient: true</code> only on the first reading of a new patient id; state kept across restarts.</li>
+<li>One ECG line per second with <code>sample_rate</code> and 0–4095 samples.</li>
+<li>No secrets, Wi-Fi or HTTP in the firmware.</li>
+</ul>
+
+</body></html>

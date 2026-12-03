@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Getting Started on Windows</title>
+<meta name="footer" content="Ambulance Patient Monitoring Backend · Getting started on Windows">
+<link rel="stylesheet" href="style.css">
+</head><body>
+
+<h1>Getting Started on Windows</h1>
+<p class="subtitle">Ambulance Patient Monitoring Backend · first-time setup on a new PC</p>
+
+<h2>What you will have at the end</h2>
+<p>This guide takes a Windows 10/11 PC from nothing to a running system. Follow the steps in order; each one is done <strong>once</strong>, except step 10, which is the daily routine.</p>
+<pre>ESP32 ──USB──▶ Bridge window (python -m bridge) ──HTTPS──▶ Backend window (scripts\run.ps1) ──▶ SQLite
+                                                                   ▲
+                                                     Frontend in the browser (same PC)</pre>
+<p>All commands are typed in <strong>Windows PowerShell</strong>, inside the project folder, unless the step says otherwise.</p>
+
+<h2>Step 1 · Install the tools</h2>
+<table>
+<tr><th style="width:22%">Tool</th><th style="width:40%">Install with</th><th>Why</th></tr>
+<tr><td class="k">Python 3.12 or newer</td><td>python.org installer, tick <strong>“Add python.exe to PATH”</strong></td><td>Runs the backend and the bridge</td></tr>
+<tr><td class="k">uv</td><td><code>winget install astral-sh.uv</code></td><td>Creates the virtual environment and installs packages quickly</td></tr>
+<tr><td class="k">Git for Windows</td><td><code>winget install Git.Git</code></td><td>Gets the code; also provides openssl as a certificate fallback</td></tr>
+<tr><td class="k">mkcert (recommended)</td><td><code>winget install FiloSottile.mkcert</code></td><td>Makes a local HTTPS certificate that the browser trusts</td></tr>
+<tr><td class="k">Postman (optional)</td><td>postman.com/downloads</td><td>Try the API with the ready-made collections</td></tr>
+</table>
+<p>Close PowerShell and open a <strong>new</strong> window after installing, then check:</p>
+<pre>python --version        <span class="c"># Python 3.12 or newer (if the Microsoft Store opens instead, try: py --version)</span>
+uv --version
+git --version
+mkcert -help            <span class="c"># prints the mkcert help text</span></pre>
+<p>Then allow PowerShell to run the project's scripts (once per PC; answer <code>Y</code> if asked). Without it, step 5 fails with <em>“running scripts is disabled on this system”</em>:</p>
+<pre>Set-ExecutionPolicy -Scope CurrentUser RemoteSigned</pre>
+
+<h2>Step 2 · Get the code</h2>
+<pre>cd $HOME\Desktop
+git clone https://github.com/mostafam7md/Ambulance-Monitoring.git
+cd Ambulance-Monitoring</pre>
+<p>Keep the project inside your own user folder (Desktop, Documents…). Windows then lets only your account read the secrets and the patient database stored in it.</p>
+
+<h2>Step 3 · Create the virtual environment</h2>
+<pre>uv venv .venv
+uv pip install -p .venv -r requirements.txt            <span class="c"># backend</span>
+uv pip install -p .venv -r bridge/requirements.txt     <span class="c"># serial bridge</span>
+uv pip install -p .venv -r requirements-dev.txt        <span class="c"># tests (optional)</span></pre>
+<p>There is no need to “activate” the environment: every command in this guide calls <code>.\.venv\Scripts\…</code> directly.</p>
+<p class="small">Without uv: <code>python -m venv .venv</code> then <code>.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt</code> (this file includes the backend and bridge requirements).</p>
+
+<h2>Step 4 · Create the backend settings file (.env)</h2>
+<pre>Copy-Item .env.example .env
+.\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(48))"</pre>
+<p>Open <code>.env</code> in Notepad (<code>notepad .env</code>) and paste the printed value after <code>JWT_SECRET=</code>. The backend will not start without it.</p>
+<p class="small">Do this only once: running <code>Copy-Item</code> again overwrites <code>.env</code> and its secret. If the secret changes, the bridge simply gets a new token; nothing else breaks.</p>
+<table>
+<tr><th style="width:24%">Setting</th><th style="width:30%">Value</th><th>Meaning</th></tr>
+<tr><td class="k">JWT_SECRET</td><td>the generated value (required)</td><td>Signs the bridge's tokens. Never share it, never put it in the bridge settings.</td></tr>
+<tr><td class="k">DATABASE_URL</td><td><code>sqlite+aiosqlite:///./data/app.db</code></td><td>Database file; the <code>data</code> folder is created automatically.</td></tr>
+<tr><td class="k">JWT_TTL_MINUTES</td><td><code>15</code></td><td>Lifetime of a bridge token.</td></tr>
+<tr><td class="k">CORS_ORIGINS</td><td>localhost ports 5173 and 3000 (when the line is commented out)</td><td>Address of the frontend dev server. If the frontend runs elsewhere, remove the <code>#</code> in front of the line and list <strong>every</strong> origin you need, because it replaces the defaults, e.g. <code>["https://localhost:5173","http://localhost:8080"]</code>.</td></tr>
+</table>
+
+<h2>Step 5 · Create the HTTPS certificate</h2>
+<pre>scripts\gen-cert.ps1</pre>
+<ul>
+<li><strong>With mkcert installed</strong>, Windows shows a security warning asking to install a certificate authority: click <strong>Yes</strong>. The browser, Postman and the bridge will then all trust the backend.</li>
+<li><strong>Without mkcert</strong>, the script uses openssl from Git. The bridge trusts it, but the browser shows a warning, so the frontend cannot connect until you install mkcert and run the script again.</li>
+<li>The script writes <code>certs\localhost.pem</code>, <code>certs\localhost-key.pem</code> and <code>certs\ca.pem</code> (the bridge uses <code>ca.pem</code>).</li>
+</ul>
+
+<h2>Step 6 · Create the database</h2>
+<pre>.\.venv\Scripts\alembic.exe upgrade head      <span class="c"># creates data\app.db with all tables</span>
+.\.venv\Scripts\python.exe seed.py            <span class="c"># optional: 5 demo patients (1001–1005)</span></pre>
+<p>Skip <code>seed.py</code> if you want an empty database. It is safe to run again; it never changes existing patients.</p>
+
+<h2>Step 7 · Create the bridge's credentials</h2>
+<div class="box">
+  <p class="box-title">Create CLIENT_ID and CLIENT_SECRET</p>
+  <pre>.\.venv\Scripts\python.exe cli.py device create --name "Ambulance 1"</pre>
+  <ol>
+    <li>It prints <code>CLIENT_ID=dev_…</code> and <code>CLIENT_SECRET=…</code>. The secret is shown <strong>only once</strong>; copy both lines now.</li>
+    <li>If you lose the secret, create a new client and revoke the old one (<code>cli.py device revoke &lt;CLIENT_ID&gt;</code>).</li>
+    <li><code>cli.py device list</code> shows all clients (never the secrets).</li>
+  </ol>
+</div>
+
+<h2>Step 8 · Configure the bridge (bridge\.env)</h2>
+<pre>Copy-Item bridge\.env.example bridge\.env
+notepad bridge\.env</pre>
+<table>
+<tr><th style="width:24%">Setting</th><th>What to put</th></tr>
+<tr><td class="k">CLIENT_ID / CLIENT_SECRET</td><td>The two lines from step 7</td></tr>
+<tr><td class="k">SERIAL_PORT</td><td>The ESP32's port, e.g. <code>COM3</code>. Plug in the ESP32, open <strong>Device Manager → Ports (COM &amp; LPT)</strong> and read the number next to “USB-SERIAL CH340”, “Silicon Labs CP210x” or “USB Serial Device”. No port listed? Install the board's USB driver (CH340 or CP210x).</td></tr>
+<tr><td class="k">SERIAL_BAUD</td><td><code>115200</code>, the same as <code>Serial.begin()</code> in the ESP firmware</td></tr>
+<tr><td class="k">API_BASE_URL</td><td><code>https://localhost:8443</code> (change only if you run the backend on another port)</td></tr>
+<tr><td class="k">CA_FILE</td><td><code>../certs/ca.pem</code> (leave as is)</td></tr>
+</table>
+
+<h2>Step 9 · Start everything</h2>
+<div class="box">
+  <p class="box-title">Window 1 — the backend</p>
+  <pre>scripts\run.ps1</pre>
+  <p>Wait for <code>Uvicorn running on https://127.0.0.1:8443</code>. Leave the window open. Check it in the browser: <code>https://localhost:8443/health</code> shows <code>{"status":"ok"}</code>, and <code>https://localhost:8443/docs</code> shows the interactive API documentation.</p>
+</div>
+<div class="box">
+  <p class="box-title">Window 2 — the bridge (ESP32 plugged in)</p>
+  <pre>cd $HOME\Desktop\Ambulance-Monitoring
+.\.venv\Scripts\python.exe -m bridge</pre>
+  <p>A healthy start prints lines like these (each starts with the date and <code>INFO bridge:</code>):</p>
+  <pre>bridge → https://localhost:8443 (CA …\certs\ca.pem), client dev_…
+serial port COM3 open @ 115200 baud
+got device token (valid 900s, scope measurements:write ecg:write)
+measurement for patient 1001 saved (HTTP 201)</pre>
+  <p>Leave it open. Stop either window with <strong>Ctrl+C</strong>.</p>
+</div>
+<p class="small">The ESP32 may restart once when the bridge opens its port; that is normal for most ESP32 boards. Close the Arduino IDE Serial Monitor first: only one program can use a COM port at a time.</p>
+
+<h2>Step 10 · Every day after that</h2>
+<p>Open two PowerShell windows in the project folder: run <code>scripts\run.ps1</code> in the first and <code>.\.venv\Scripts\python.exe -m bridge</code> in the second. Start the backend first. If the bridge starts first it keeps up to 1000 readings in memory (a few minutes) and retries until the backend is up; after that the oldest readings are dropped.</p>
+
+<h2>Optional checks</h2>
+<pre>.\.venv\Scripts\python.exe -m pytest           <span class="c"># 151 tests, about 10 seconds; uses its own temporary database</span></pre>
+<p><strong>Test the bridge without an ESP32:</strong> put a few JSON lines in a file (the format is in the ESP developer guide) and feed it to the bridge. The backend must be running and <code>bridge\.env</code> must be filled in (steps 7–9):</p>
+<pre>$env:SERIAL_PORT = '-'
+Get-Content readings.jsonl | .\.venv\Scripts\python.exe -m bridge
+Remove-Item Env:SERIAL_PORT</pre>
+<p><strong>Postman:</strong> import the two collections and <code>postman\local.example.postman_environment.json</code> from the <code>postman</code> folder. Copy the environment to <code>local.postman_environment.json</code> and set <code>client_id</code> / <code>client_secret</code> (create a separate client with <code>cli.py device create --name "Postman"</code>). If you used the openssl fallback certificate, add <code>certs\ca.pem</code> under Postman Settings → Certificates → CA certificates.</p>
+
+<h2>Updating to a new version</h2>
+<pre>git pull
+uv pip install -p .venv -r requirements-dev.txt
+.\.venv\Scripts\alembic.exe upgrade head
+<span class="c"># then restart the backend and the bridge</span></pre>
+
+<h2>Troubleshooting</h2>
+<table>
+<tr><th style="width:36%">Problem</th><th>Fix</th></tr>
+<tr><td class="k">“running scripts is disabled on this system”</td><td><code>Set-ExecutionPolicy -Scope CurrentUser RemoteSigned</code>, then try again.</td></tr>
+<tr><td class="k"><code>RuntimeError: JWT_SECRET must be set</code></td><td>Step 4: put a generated value after <code>JWT_SECRET=</code> in <code>.env</code>.</td></tr>
+<tr><td class="k">“No certificate. Run scripts\gen-cert.ps1 first.”</td><td>Step 5.</td></tr>
+<tr><td class="k">Port 8443 already in use</td><td>Another backend is running. Close it, or start with <code>scripts\run.ps1 -Port 9443</code> and set <code>API_BASE_URL=https://localhost:9443</code> in <code>bridge\.env</code>.</td></tr>
+<tr><td class="k">Bridge: <code>serial COM3 unavailable</code> / access denied</td><td>Wrong COM number (Device Manager), cable unplugged, missing driver, or another program (Arduino Serial Monitor) has the port open. The bridge keeps retrying, so fix it and wait.</td></tr>
+<tr><td class="k">Bridge: <code>backend unreachable</code></td><td>The backend window is not running, or it uses another port than <code>API_BASE_URL</code>. Readings wait in memory meanwhile.</td></tr>
+<tr><td class="k">Bridge: <code>CERTIFICATE_VERIFY_FAILED</code></td><td>The certificate was regenerated after the bridge started, or <code>CA_FILE</code> is wrong. Restart the bridge.</td></tr>
+<tr><td class="k">Bridge: <code>backend rejected CLIENT_ID / CLIENT_SECRET</code></td><td>Wrong values in <code>bridge\.env</code>, or the client was revoked. Create a new one (step 7).</td></tr>
+<tr><td class="k">Bridge: <code>rejected (HTTP 422)</code></td><td>The ESP sent an invalid line; the reason is printed after it. See the ESP developer guide.</td></tr>
+<tr><td class="k">Browser warns about the certificate</td><td>Install mkcert, run <code>scripts\gen-cert.ps1</code> again, restart the backend, the bridge and the browser.</td></tr>
+<tr><td class="k"><code>curl.exe</code>: “revocation status is unknown”</td><td>Add <code>--ssl-no-revoke</code>: <code>curl.exe --ssl-no-revoke --cacert certs\ca.pem https://localhost:8443/health</code></td></tr>
+<tr><td class="k">Frontend: CORS error or WebSocket refused (403)</td><td>Add the frontend's exact origin to <code>CORS_ORIGINS</code> in <code>.env</code> and restart the backend.</td></tr>
+</table>
+
+</body></html>

@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Phase 4: Postman, Tests and Hand-over</title>
+<meta name="footer" content="Ambulance Patient Monitoring Backend · Phase 4: Postman, tests and hand-over">
+<link rel="stylesheet" href="style.css">
+</head><body>
+
+<h1>Phase 4: Postman, Tests and Hand-over</h1>
+<p class="subtitle">Ambulance Patient Monitoring Backend · implementation record</p>
+
+<h2>Summary</h2>
+<p>Phase 4 makes the backend ready to hand over. It adds two Postman collections that exercise every endpoint with saved example responses, an automated test suite of 151 tests, a README, and three guides: first-time setup on Windows, one for the frontend developer and one for the ESP developer. A final independent code review ran at the end; its findings are fixed. With this phase, all four phases are implemented.</p>
+
+<table>
+<tr><th style="width:44%">Done-when criterion</th><th>Result</th></tr>
+<tr><td>Both collections run green against a freshly seeded database</td><td><strong>Met.</strong> ESP / Bridge 21 of 21 assertions, Frontend 23 of 23, run with newman over HTTPS. Also green on an immediate second run against the same database.</td></tr>
+</table>
+
+<h2>Deliverables</h2>
+<table>
+<tr><th style="width:46%">Deliverable</th><th>Location</th></tr>
+<tr><td class="k">Postman collection: ESP / Bridge</td><td>postman/ESP-Bridge.postman_collection.json</td></tr>
+<tr><td class="k">Postman collection: Frontend</td><td>postman/Frontend.postman_collection.json</td></tr>
+<tr><td class="k">Example environment (blank secrets, committed)</td><td>postman/local.example.postman_environment.json</td></tr>
+<tr><td class="k">Real environment (git-ignored, created by you)</td><td>postman/local.postman_environment.json</td></tr>
+<tr><td class="k">Test suite (151 tests)</td><td>tests/, pytest.ini, requirements-dev.txt</td></tr>
+<tr><td class="k">Setup and operations guide</td><td>README.md</td></tr>
+<tr><td class="k">First-time setup on Windows</td><td>docs/Getting-Started-Windows.pdf</td></tr>
+<tr><td class="k">Frontend developer guide</td><td>docs/Frontend-Developer-Guide.pdf</td></tr>
+<tr><td class="k">ESP developer guide</td><td>docs/ESP-Developer-Guide.pdf</td></tr>
+<tr><td class="k">Phase records</td><td>docs/Phase1–4 PDFs (sources and build script in docs/src/)</td></tr>
+</table>
+
+<h2>Postman collections</h2>
+<h3>ESP / Bridge</h3>
+<p>Simulates what the serial bridge sends. <strong>Get token</strong> runs first; its test script stores the token in the <code>access_token</code> collection variable, and the Measurements and ECG folders use it as a Bearer token.</p>
+<table>
+<tr><th style="width:30%">Request</th><th style="width:12%">Expected</th><th>What it shows</th></tr>
+<tr><td class="k">Get token</td><td>200</td><td>Client credentials → 15-minute token with the two write scopes</td></tr>
+<tr><td class="k">Get token – wrong secret</td><td>401</td><td>invalid_client</td></tr>
+<tr><td class="k">Normal / At risk / Emergency</td><td>201</td><td>One reading per status, for patients 1001, 1002, 1003</td></tr>
+<tr><td class="k">New patient</td><td>201</td><td>new_patient = true with a fresh id each run (<code>Date.now()</code> in a pre-request script)</td></tr>
+<tr><td class="k">Duplicate new patient</td><td>409</td><td>Same id again with new_patient = true; nothing saved</td></tr>
+<tr><td class="k">Temperature -127</td><td>422</td><td>Sensor error code rejected</td></tr>
+<tr><td class="k">hr / spo2 null (no finger)</td><td>201</td><td>Nulls accepted and stored</td></tr>
+<tr><td class="k">No token</td><td>401</td><td>Device route without a token</td></tr>
+<tr><td class="k">Device calling GET</td><td>403</td><td>Device token refused on a frontend route</td></tr>
+<tr><td class="k">ECG batch</td><td>201</td><td>Samples not echoed back</td></tr>
+</table>
+
+<h3>Frontend</h3>
+<table>
+<tr><th style="width:13%">Folder</th><th>Requests</th><th style="width:30%">Saved examples</th></tr>
+<tr><td class="k">Patients</td><td>List; details; details for an unknown id (404); PATCH; PATCH null clears a field; restore; bad PATCH (422); PATCH unknown id (404)</td><td>200 list; 200 and 404 details; 200, 422 and 404 PATCH</td></tr>
+<tr><td class="k">ECG</td><td>ECG batches; unknown id (404)</td><td>200 (samples shortened) and 404</td></tr>
+<tr><td class="k">Live</td><td>Fallback: poll the current measurement</td><td>Folder description explains the WebSocket</td></tr>
+</table>
+<ul>
+<li>Every request has test scripts, for example: the list is ordered by severity, history excludes the current reading and runs newest → oldest, ECG samples are within 0–4095.</li>
+<li>Saved examples are real responses captured from a freshly seeded test server, not hand-written.</li>
+<li>The PATCH requests leave the seeded data as it was (a clear is followed by a restore), so the collections can be rerun.</li>
+<li><strong>WebSocket:</strong> Postman's collection file format cannot store WebSocket requests. The Live folder gives the steps to create one (<code>wss://localhost:8443/ws/patients/1003</code>) and an HTTP fallback request.</li>
+</ul>
+
+<h3>Using them</h3>
+<ol>
+<li>Import both collections and <code>local.example.postman_environment.json</code>.</li>
+<li>Copy the example to <code>local.postman_environment.json</code>; set <code>client_id</code> / <code>client_secret</code> from:<br>
+<code>.\.venv\Scripts\python.exe cli.py device create --name "Postman"</code></li>
+<li>Openssl fallback certificate only: Settings → Certificates → CA certificates → add <code>certs\ca.pem</code>.</li>
+<li>Run <strong>ESP / Bridge</strong> first, then <strong>Frontend</strong>.</li>
+</ol>
+<pre>npx newman run postman/ESP-Bridge.postman_collection.json -e postman/local.postman_environment.json --ssl-extra-ca-certs certs/ca.pem</pre>
+
+<h2>Test suite</h2>
+<p>Run with <code>.\.venv\Scripts\python.exe -m pytest</code> (about 10 seconds). Install the test dependencies with <code>uv pip install -p .venv -r requirements-dev.txt</code>.</p>
+<table>
+<tr><th style="width:20%">File</th><th style="width:8%">Tests</th><th>Covers</th></tr>
+<tr><td class="k">test_schemas.py</td><td>27</td><td>Input rules: temperature codes, 0/1 fields, statuses, strict booleans, integer and finite-number limits, ECG range, PATCH semantics</td></tr>
+<tr><td class="k">test_services.py</td><td>19</td><td>Business rules against in-memory fakes: 409 saves and broadcasts nothing, auto-create, broadcast only after commit, broadcast failure does not fail the POST, idempotent replay, 404s, PATCH, token issue, revocation, scopes</td></tr>
+<tr><td class="k">test_auth.py</td><td>22</td><td>Token endpoint (form, Basic, errors, rate limit); scope matrix of token scopes × endpoints; expired, forged, unsigned and malformed tokens; immediate revocation; device token blocked on all frontend routes</td></tr>
+<tr><td class="k">test_device.py</td><td>13</td><td>Ingest over HTTP: 409 saves nothing, auto-create, -127 / 85.0 / NaN / huge integers → 422, idempotent replay, ECG, 413 before auth</td></tr>
+<tr><td class="k">test_frontend.py</td><td>21</td><td>List order (severity, then newest activity), paging, detail and history, PATCH, ECG, 404s, CORS, and the query budget: list 2, detail 3, ECG 2</td></tr>
+<tr><td class="k">test_ws.py</td><td>12</td><td>Greeting equals current_measurement, live delivery, unknown id waits, replay not re-sent, fan-out and isolation, readings committed while connecting arrive exactly once, cleanup, refused handshakes, slow-client limit</td></tr>
+<tr><td class="k">test_bridge.py</td><td>30</td><td>Line parsing and dropping, long lines, queue overflow, the response → action table, token caching and refresh, token failures keep data, 5xx retry cap</td></tr>
+<tr><td class="k">test_db.py</td><td>7</td><td>SQLite pragmas, models match migrations, database CHECK and foreign-key constraints, seed idempotency</td></tr>
+</table>
+
+<h3>How the tests are set up</h3>
+<ul>
+<li><strong>Own database:</strong> each run creates a temporary SQLite file, builds it with the real Alembic migrations, seeds it with <code>seed.py</code> and deletes it at the end. The working database is never touched.</li>
+<li><strong>One event loop:</strong> a single TestClient serves the whole run, so async database connections never cross loops.</li>
+<li><strong>No shared-state surprises:</strong> tests that write data use their own patient ids (8000 and up), so seeded patients 1001–1005 stay as seeded. The token rate limiter is reset before each test.</li>
+<li><strong>Fakes prove the layering:</strong> the service tests replace the database with in-memory classes that implement the same repository interfaces, which is what those interfaces were designed for.</li>
+<li><strong>Query counting:</strong> a SQL statement listener checks the per-endpoint query budget, so an N+1 regression fails a test.</li>
+<li><strong>Stability:</strong> the full suite passed on five consecutive runs.</li>
+</ul>
+
+<h2>README and guides</h2>
+<p><code>README.md</code> covers requirements, setup (including generating <code>JWT_SECRET</code>), certificates, migrations and seed data, the device CLI, running the backend and the bridge, the ESP line format, an API table, Postman, tests, the project layout, security notes and a troubleshooting table. Its commands are written for Windows PowerShell.</p>
+<table>
+<tr><th style="width:32%">Guide</th><th>For whom and what it covers</th></tr>
+<tr><td class="k">Getting-Started-Windows.pdf</td><td>Whoever sets up the backend PC: tools, virtual environment, <code>.env</code>, certificate, database, device credentials, running the backend and the bridge, daily start, troubleshooting</td></tr>
+<tr><td class="k">Frontend-Developer-Guide.pdf</td><td>The frontend developer: what data exists and how to show it, live updates and the fallback, ECG drawing, errors; the API reference is the Postman Frontend collection</td></tr>
+<tr><td class="k">ESP-Developer-Guide.pdf</td><td>The ESP firmware developer: the serial line format, patient rules, ECG batches, an Arduino example, testing, and who creates the bridge credentials</td></tr>
+</table>
+
+<h2>Final code review</h2>
+<p>An independent review of the Phase 3 and 4 work found no high-severity defects. It confirmed the WebSocket origin check, the device-token block, unknown-id waiting, clean server shutdown, the query counts and that no secrets are committed. Its findings and the fixes:</p>
+<table>
+<tr><th style="width:11%">Severity</th><th style="width:52%">Finding</th><th>Fix</th></tr>
+<tr><td>Medium</td><td>Two overlapping POSTs for one patient could make the WebSocket drop the older reading</td><td>Only readings already covered by the greeting are skipped</td></tr>
+<tr><td>Medium</td><td>The Live steps pointed at a patient the collection never posts for</td><td>Steps now use patient 1003</td></tr>
+<tr><td>Medium</td><td>Some tests could pass with the feature broken (newest-activity order, broadcast after commit, connect race)</td><td>Three tests strengthened or added</td></tr>
+<tr><td>Low</td><td>Cancelled WebSocket tasks were not collected (log noise)</td><td>Collected without awaiting (see below)</td></tr>
+<tr><td>Low</td><td>Postman new-patient id was random (rare 409 on rerun); one assertion depended on seeded age</td><td>Id from the clock; assertion made data-independent</td></tr>
+<tr><td>Low</td><td>Tests left a temporary folder behind</td><td>Removed at the end of the run</td></tr>
+<tr><td>Low</td><td>A relative DATABASE_URL depended on the current folder</td><td>Relative SQLite paths now resolve from the project folder</td></tr>
+</table>
+<p>Fixing the task cleanup uncovered one more bug: awaiting inside the WebSocket's cleanup could itself be cancelled during shutdown or client teardown, which skipped removing the subscriber. Cleanup now removes the subscriber first and never awaits.</p>
+
+<h2>Verification</h2>
+<table>
+<tr><th style="width:36%">Check</th><th>Result</th></tr>
+<tr><td class="k">pytest, full suite</td><td>151 passed, 5 consecutive runs</td></tr>
+<tr><td class="k">pytest on Windows 11</td><td>151 passed</td></tr>
+<tr><td class="k">ESP / Bridge collection, fresh database</td><td>12 requests, 21 assertions, 0 failures</td></tr>
+<tr><td class="k">Frontend collection, fresh database</td><td>11 requests, 23 assertions, 0 failures</td></tr>
+<tr><td class="k">Both collections, second run on the same database</td><td>0 failures</td></tr>
+<tr><td class="k">Windows setup steps</td><td>venv, migrations, seed, device client, certificate, <code>run.ps1</code> and the bridge followed on Windows 11; readings and ECG saved over HTTPS</td></tr>
+<tr><td class="k">Secrets in committed files</td><td>None: example environment has blank values; <code>.env</code>, <code>bridge/.env</code>, <code>data/</code>, <code>certs/</code> and the real environment are git-ignored</td></tr>
+</table>
+
+<h2>Project status</h2>
+<table>
+<tr><th style="width:28%">Phase</th><th>Delivered</th><th style="width:22%">Record</th></tr>
+<tr><td class="k">1. Foundation and data</td><td>Schema, migrations, repositories, seed data</td><td>Phase 1 PDF in docs/</td></tr>
+<tr><td class="k">2. Device ingest and security</td><td>Device CLI, tokens, ingest rules, TLS, serial bridge</td><td>Phase 2 PDF in docs/</td></tr>
+<tr><td class="k">3. Frontend API and WebSocket</td><td>Patient endpoints, PATCH, ECG, live channel, CORS</td><td>Phase 3 PDF in docs/</td></tr>
+<tr><td class="k">4. Postman, tests, hand-over</td><td>Collections, 151 tests, README, three guides</td><td>Phase 4 PDF in docs/</td></tr>
+</table>
+
+<h2>Known limits and follow-ups</h2>
+<ul>
+<li>The WebSocket request cannot live in the Postman collection file; it is documented as manual steps.</li>
+<li>Closing a slow WebSocket client (code 1013) is tested on the connection manager, not through a real socket.</li>
+<li>The script that regenerates the Postman collections and their examples is not yet in the repository; it should be added to scripts/ before the API changes again.</li>
+<li>Browser trust needs mkcert: <code>winget install FiloSottile.mkcert</code>, then <code>scripts\gen-cert.ps1</code>, then a restart of the server, the bridge and the browser.</li>
+<li>Limits accepted by design remain: open frontend routes on localhost, in-memory bridge queue, single-process WebSocket fan-out.</li>
+</ul>
+
+</body></html>

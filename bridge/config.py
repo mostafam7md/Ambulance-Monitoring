@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 from pydantic import SecretStr, field_validator
@@ -9,7 +10,7 @@ BRIDGE_DIR = Path(__file__).resolve().parent
 class BridgeSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=BRIDGE_DIR / ".env", env_file_encoding="utf-8", extra="ignore")
 
-    serial_port: str = "/dev/ttyUSB0"  # "-" = stdin
+    serial_port: str = "COM3" if os.name == "nt" else "/dev/ttyUSB0"  # "-" = stdin
     serial_baud: int = 115200
 
     api_base_url: str = "https://localhost:8443"

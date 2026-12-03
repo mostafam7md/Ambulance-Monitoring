@@ -5,6 +5,7 @@ and POSTs them with a cached device JWT over verified HTTPS.
 
 Run from the project root:   python -m bridge
 Test without hardware:       SERIAL_PORT=- python -m bridge < readings.jsonl
+  (Windows PowerShell:       $env:SERIAL_PORT='-'; Get-Content readings.jsonl | python -m bridge)
 """
 
 import json
@@ -280,7 +281,8 @@ def main() -> int:
     cfg = BridgeSettings()  # type: ignore[call-arg]
     logging.basicConfig(level=cfg.log_level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     env_file = BRIDGE_DIR / ".env"
-    if env_file.exists() and os.stat(env_file).st_mode & 0o077:
+    # POSIX mode bits only; on Windows the user-profile ACLs decide who can read the file.
+    if os.name != "nt" and env_file.exists() and os.stat(env_file).st_mode & 0o077:
         log.warning("%s holds the client secret but is readable by other users; run: chmod 600 %s",
                     env_file, env_file)
     logging.getLogger("httpx").setLevel(logging.WARNING)

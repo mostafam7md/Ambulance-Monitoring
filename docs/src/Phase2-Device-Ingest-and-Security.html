@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Phase 2: Device Ingest and Security</title>
+<meta name="footer" content="Ambulance Patient Monitoring Backend · Phase 2: Device ingest and security">
+<link rel="stylesheet" href="style.css">
+</head><body>
+
+<h1>Phase 2: Device Ingest and Security</h1>
+<p class="subtitle">Ambulance Patient Monitoring Backend · implementation record</p>
+
+<h2>Summary</h2>
+<p>Phase 2 lets the ambulance hardware write data into the backend safely. A Python serial bridge reads JSON lines from the ESP32 over USB and posts them over verified HTTPS, authenticated with short-lived device tokens. The backend stores measurements and ECG batches under the agreed patient rules, and refuses device tokens on frontend routes. An independent security review ran at the end of the phase and all of its findings are fixed.</p>
+
+<table>
+<tr><th style="width:58%">Done-when criterion</th><th>Result</th></tr>
+<tr><td>A fake serial line (or Postman) results in a saved row</td><td><strong>Met.</strong> JSON lines piped into the bridge were saved over real TLS (HTTP 201).</td></tr>
+<tr><td>A device token gets 403 on GET</td><td><strong>Met.</strong> <code>GET /api/v1/patients</code> with a device token → 403, over TLS and in-process.</td></tr>
+</table>
+
+<h2>Data flow</h2>
+<pre>ESP32
+  │  USB serial, one JSON object per line
+  ▼
+Serial bridge (python -m bridge)          holds CLIENT_ID / CLIENT_SECRET
+  │  1. POST /api/v1/auth/token     → 15-minute JWT, cached
+  │  2. POST /api/v1/device/...       Bearer JWT + Idempotency-Key
+  │  HTTPS, certificate verified against certs\ca.pem
+  ▼
+FastAPI on 127.0.0.1:8443  ──▶  SQLite</pre>
+
+<h2>What was built</h2>
+<table>
+<tr><th style="width:17%">Part</th><th style="width:36%">Files</th><th>Purpose</th></tr>
+<tr><td class="k">Device CLI</td><td>cli.py</td><td>Create, list and revoke device credentials</td></tr>
+<tr><td class="k">Security core</td><td>app/core/security.py, config.py</td><td>argon2id hashing, JWT issue / verify, settings</td></tr>
+<tr><td class="k">Auth service</td><td>app/services/auth.py</td><td>Client-credentials check, token check with live revocation and scope</td></tr>
+<tr><td class="k">Ingest service</td><td>app/services/ingest.py</td><td>new_patient rules, idempotent replays, broadcast after commit</td></tr>
+<tr><td class="k">API</td><td>app/api/deps.py, routers/auth.py, device.py, patients.py</td><td>Token endpoint, device endpoints, frontend block</td></tr>
+<tr><td class="k">Errors and limits</td><td>app/core/errors.py, limits.py</td><td>401 / 403 / 409 / 422 bodies, token rate limit, body-size cap</td></tr>
+<tr><td class="k">Migration 0002</td><td>migrations/versions/0002_…py</td><td>request_id column for idempotent retries</td></tr>
+<tr><td class="k">TLS</td><td>scripts/gen-cert.ps1, scripts/run.ps1 (Windows); gen-cert.sh, run.sh (Linux)</td><td>Local certificate and the HTTPS run command</td></tr>
+<tr><td class="k">Serial bridge</td><td>bridge/__main__.py, config.py, .env.example</td><td>USB → HTTPS forwarder with queue, retries and reconnect</td></tr>
+</table>
+
+<h2>Device credentials (CLI)</h2>
+<div class="box">
+  <p class="box-title">Create the bridge's CLIENT_ID and CLIENT_SECRET</p>
+  <p>Run these on the <strong>backend PC</strong>, in PowerShell, from the project folder. The person who runs the backend does this once per bridge; the ESP firmware never needs these values.</p>
+  <pre>.\.venv\Scripts\python.exe cli.py device create --name "Ambulance 1"</pre>
+  <ol>
+    <li>It prints two lines, <strong>once only</strong>: <code>CLIENT_ID=dev_…</code> and <code>CLIENT_SECRET=…</code>.</li>
+    <li>Copy both lines into <code>bridge\.env</code> (replace the empty <code>CLIENT_ID=</code> and <code>CLIENT_SECRET=</code> lines).</li>
+    <li>Restart the bridge. It now gets its 15-minute tokens by itself.</li>
+  </ol>
+  <p>Other commands:</p>
+  <pre><span class="c"># list all clients (never shows secrets)</span>
+.\.venv\Scripts\python.exe cli.py device list
+<span class="c"># revoke a client: it is blocked on its very next request</span>
+.\.venv\Scripts\python.exe cli.py device revoke dev_0123456789abcdef</pre>
+</div>
+<ul>
+<li><code>client_id</code> is <code>dev_</code> + 16 hex characters; the secret is 32 random bytes (URL-safe).</li>
+<li>Only the argon2id hash of the secret is stored. A lost secret cannot be recovered: create a new client and revoke the old one.</li>
+<li>Every client gets the scopes <code>measurements:write ecg:write</code> and nothing else.</li>
+</ul>
+
+<h2>Authentication</h2>
+<h3>Token endpoint</h3>
+<p><code>POST /api/v1/auth/token</code> implements the OAuth2 client-credentials grant. Credentials can be sent as form fields or as HTTP Basic, but not both.</p>
+<pre>POST /api/v1/auth/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&amp;client_id=dev_…&amp;client_secret=…
+
+200  {"access_token": "…", "token_type": "bearer", "expires_in": 900,
+      "scope": "measurements:write ecg:write"}            Cache-Control: no-store</pre>
+<table>
+<tr><th style="width:40%">Response</th><th>When</th></tr>
+<tr><td class="k">200</td><td>Valid, active client</td></tr>
+<tr><td class="k">400 invalid_request / unsupported_grant_type</td><td>grant_type missing or not client_credentials; credentials sent twice</td></tr>
+<tr><td class="k">401 invalid_client</td><td>Unknown client, wrong secret or revoked client (same answer for all three)</td></tr>
+<tr><td class="k">429 slow_down</td><td>More than 10 token requests in 10 seconds (global)</td></tr>
+</table>
+
+<h3>Device JWT</h3>
+<ul>
+<li>HS256, signed with <code>JWT_SECRET</code> from the backend <code>.env</code> (at least 32 characters; the API refuses to start without it). The bridge never sees this key.</li>
+<li>Claims: <code>sub</code> (client_id), <code>scope</code>, <code>iat</code>, <code>exp</code> (15 minutes), <code>jti</code>, <code>iss</code> = ambulance-backend, <code>aud</code> = device-api. All are required when verifying.</li>
+<li>The algorithm is pinned on verify, so unsigned (alg=none) and algorithm-switching tokens are rejected.</li>
+</ul>
+
+<h3>Checks on every device request</h3>
+<table>
+<tr><th style="width:52%">Step</th><th>Failure → response</th></tr>
+<tr><td>Bearer token present</td><td>401 (WWW-Authenticate: Bearer error="invalid_token")</td></tr>
+<tr><td>Signature, expiry, issuer, audience valid</td><td>401, same body for every reason</td></tr>
+<tr><td>Client still exists and is active (database lookup)</td><td>401. This makes revocation immediate, even for unexpired tokens</td></tr>
+<tr><td>Required scope in the token and in the client's current scopes</td><td>403 insufficient_scope</td></tr>
+</table>
+
+<h3>Frontend routes</h3>
+<p>Frontend routes stay open on localhost, as decided. Any request to them that carries a Bearer token is treated as a device and gets <strong>403</strong>. To prove this, Phase 2 already ships <code>GET /api/v1/patients</code> (the paged list); the other frontend endpoints come in Phase 3.</p>
+
+<h2>Device endpoints</h2>
+<table>
+<tr><th style="width:38%">Endpoint</th><th style="width:20%">Scope</th><th>Responses</th></tr>
+<tr><td>POST /api/v1/device/measurements</td><td>measurements:write</td><td>201 saved · 200 replay of a known Idempotency-Key · 401 · 403 · 409 · 413 · 422</td></tr>
+<tr><td>POST /api/v1/device/ecg</td><td>ecg:write</td><td>201 saved · 200 replay · 401 · 403 · 413 · 422</td></tr>
+</table>
+
+<h3>Measurement rules</h3>
+<table>
+<tr><th style="width:42%">Input</th><th>Result</th></tr>
+<tr><td class="k">new_patient = true, id is new</td><td>Patient created, reading saved → 201</td></tr>
+<tr><td class="k">new_patient = true, id exists</td><td>409, nothing saved (plain INSERT, so no race between check and write)</td></tr>
+<tr><td class="k">new_patient = false, id unknown</td><td>Patient auto-created, reading saved → 201</td></tr>
+<tr><td class="k">Temperature −127 or 85.0</td><td>422 before any database work</td></tr>
+<tr><td class="k">hr / spo2 = null</td><td>Allowed → 201</td></tr>
+<tr><td class="k">NaN or ±Infinity in any number</td><td>422</td></tr>
+<tr><td class="k">Integer outside the 64-bit range, patient_id &lt; 1</td><td>422 (previously overflowed SQLite → 500)</td></tr>
+<tr><td class="k">Unknown field</td><td>422 (the bridge's <code>type</code> field is tolerated)</td></tr>
+</table>
+<p>ECG batches auto-create an unknown patient. Samples must be integers 0–4095, 1 to 10 000 per batch; <code>sample_rate</code> must be 1–100 000. The 201 body returns id, patient_id, received_at and sample_rate without echoing the samples.</p>
+
+<h3>Idempotent retries</h3>
+<p>The bridge sends an <code>Idempotency-Key</code> header (8–64 characters, letters, digits, _ and -) with every reading and reuses it on retries. If the server already saved that key, it returns the stored row with 200 and does not save or broadcast it again. This prevents duplicates when a response is lost after the server committed, and stops a retried new-patient reading from turning into a false 409. Migration <code>0002</code> adds the unique <code>request_id</code> column to measurements and ecg_batches; it rebuilds both tables and keeps their constraints, indexes and AUTOINCREMENT.</p>
+
+<h3>Broadcast hook</h3>
+<p>After a reading is committed, the service hands it to a Broadcaster. In Phase 2 this is a no-op placeholder; Phase 3 plugs in the WebSocket manager. A broadcast failure is logged and never fails the POST.</p>
+
+<h2>TLS</h2>
+<ul>
+<li><code>scripts\gen-cert.ps1</code> uses <strong>mkcert</strong> when it is installed, so the browser, Postman and the bridge all trust the certificate. Without mkcert it falls back to an openssl local CA (openssl ships with Git for Windows), which the bridge trusts but the browser does not.</li>
+<li>The fallback CA is restricted with name constraints to localhost, 127.0.0.0/8 and ::1, so a leaked CA key cannot sign certificates for other sites.</li>
+<li><code>scripts\run.ps1</code> runs uvicorn on <strong>127.0.0.1:8443 only</strong> with the key and certificate.</li>
+<li>The bridge accepts only <code>https://</code> URLs and verifies the certificate chain and hostname against <code>CA_FILE</code>.</li>
+<li>Keep the project inside your Windows user folder (for example on the Desktop): only your account can read <code>.env</code>, <code>bridge\.env</code>, <code>data\</code> and <code>certs\</code> there.</li>
+</ul>
+<pre>winget install FiloSottile.mkcert      <span class="c"># recommended, then open a NEW PowerShell window</span>
+scripts\gen-cert.ps1                   <span class="c"># writes certs\localhost.pem, localhost-key.pem, ca.pem</span>
+scripts\run.ps1                        <span class="c"># https://localhost:8443  (docs at /docs)</span></pre>
+
+<h2>Serial bridge</h2>
+<div class="box">
+  <p class="box-title">Run the bridge</p>
+  <p>Open a <strong>second</strong> PowerShell window (the backend keeps running in the first one), go to the project folder and run:</p>
+  <pre>cd C:\path\to\Ambulance-Monitoring
+.\.venv\Scripts\python.exe -m bridge</pre>
+  <ul>
+    <li>Settings come from <code>bridge\.env</code> (template: <code>bridge\.env.example</code>): set <code>SERIAL_PORT</code> (e.g. <code>COM3</code>), <code>CLIENT_ID</code> and <code>CLIENT_SECRET</code>.</li>
+    <li>A healthy start prints <code>serial port COM3 open @ 115200 baud</code>, then <code>got device token</code>, then one <code>… saved (HTTP 201)</code> line per reading.</li>
+    <li>Leave the window open. Stop it with <strong>Ctrl+C</strong>.</li>
+  </ul>
+</div>
+<table>
+<tr><th style="width:30%">Setting</th><th style="width:24%">Default</th><th>Meaning</th></tr>
+<tr><td class="k">SERIAL_PORT</td><td>COM3 (Linux: /dev/ttyUSB0)</td><td>ESP32 USB port (Device Manager → Ports). <code>-</code> reads JSON lines from stdin for testing</td></tr>
+<tr><td class="k">SERIAL_BAUD</td><td>115200</td><td>Must match <code>Serial.begin()</code> on the ESP32</td></tr>
+<tr><td class="k">API_BASE_URL</td><td>https://localhost:8443</td><td>Must be https://</td></tr>
+<tr><td class="k">CA_FILE</td><td>(required)</td><td>CA that signed the backend certificate, e.g. <code>../certs/ca.pem</code></td></tr>
+<tr><td class="k">CLIENT_ID / CLIENT_SECRET</td><td>(required)</td><td>From <code>cli.py device create</code> (box above)</td></tr>
+<tr><td class="k">QUEUE_MAX</td><td>1000</td><td>Readings kept in memory while the backend is unreachable</td></tr>
+<tr><td class="k">HTTP_TIMEOUT · RECONNECT_DELAY · MAX_BACKOFF</td><td>10 · 2 · 30 s</td><td></td></tr>
+</table>
+<p>On Linux, <code>bridge/.env</code> must be <code>chmod 600</code> and the bridge warns otherwise; on Windows the user-folder permissions protect it.</p>
+<p>ESP line format: one JSON object per line with a <code>type</code> field.</p>
+<pre>{"type":"measurement","patient_id":1001,"new_patient":false,"seq":1204,"t":36.6,
+ "ax":0.12,"ay":-0.05,"az":9.78,"fall":0,"hr":72,"spo2":97,"ecg_lo":0,"ch":11,
+ "rate":200,"rssi":-58,"status":"normal","confidence":0.93}
+{"type":"ecg","patient_id":1001,"sample_rate":250,"samples":[2048,2051,2110,…]}</pre>
+
+<h3>Behaviour</h3>
+<table>
+<tr><th style="width:40%">Situation</th><th>What the bridge does</th></tr>
+<tr><td class="k">Non-JSON line (ESP debug print)</td><td>Ignored</td></tr>
+<tr><td class="k">JSON with NaN / Infinity, not an object, or unknown type</td><td>Logged and dropped</td></tr>
+<tr><td class="k">Line longer than 256 KB</td><td>Discarded up to the next newline</td></tr>
+<tr><td class="k">Token missing or less than 60 s left</td><td>Fetches a new token first</td></tr>
+<tr><td class="k">2xx</td><td>Removes the reading from the queue</td></tr>
+<tr><td class="k">401 on a device call</td><td>Drops the cached token and retries</td></tr>
+<tr><td class="k">409 or 422</td><td>Logs the server's reason and drops the reading (no retry)</td></tr>
+<tr><td class="k">Other 4xx</td><td>Logs an error and drops the reading</td></tr>
+<tr><td class="k">Network error, TLS error, 429, token endpoint failing</td><td>Keeps the reading and retries with backoff 1, 2, 4 … 30 s</td></tr>
+<tr><td class="k">5xx</td><td>Retries up to 5 times, then drops that reading so newer data keeps flowing</td></tr>
+<tr><td class="k">Wrong credentials (401 invalid_client)</td><td>Logs an error and keeps retrying; data stays queued until fixed</td></tr>
+<tr><td class="k">Queue full</td><td>Drops the oldest reading and logs a warning</td></tr>
+<tr><td class="k">USB unplugged / port missing</td><td>Reopens the port every RECONNECT_DELAY seconds</td></tr>
+<tr><td class="k">Any unexpected error for one reading</td><td>Logs it and drops that reading; the bridge never crashes</td></tr>
+<tr><td class="k">Ctrl+C</td><td>Stops and reports how many readings were unsent (the queue is in memory)</td></tr>
+</table>
+
+<h2>Security review</h2>
+<p>An independent review of the auth, TLS and bridge code found <strong>no authentication bypass</strong>. It confirmed the pinned algorithm, required claims, immediate revocation, timing-safe client lookup and correct TLS verification. Its findings and the fixes:</p>
+<table>
+<tr><th style="width:11%">Severity</th><th style="width:50%">Finding</th><th>Fix</th></tr>
+<tr><td>High</td><td>A NaN / Infinity value on a serial line crashed the bridge and lost the queue</td><td>Rejected while parsing; catch-all per reading</td></tr>
+<tr><td>Medium</td><td>Huge integers or NaN caused a 500, and the bridge retried that reading forever, blocking live data</td><td>64-bit and finite-number checks → 422; 5xx retry cap of 5</td></tr>
+<tr><td>Medium</td><td>Unauthenticated request bodies of any size were parsed before the token check</td><td>FastAPI max_body_size 256 KB → 413 before routing</td></tr>
+<tr><td>Medium</td><td>argon2 ran on the event loop; /auth/token had no rate limit</td><td>Runs in a worker thread, max 2 at once; 10 requests per 10 s</td></tr>
+<tr><td>Medium</td><td>A retry after a lost response saved the reading twice</td><td>Idempotency-Key + migration 0002</td></tr>
+<tr><td>Low</td><td>Infinity was stored and read back as null</td><td>Covered by the finite-number check</td></tr>
+<tr><td>Low</td><td>Database readable by other local users</td><td>Owner-only data folder and files</td></tr>
+<tr><td>Low</td><td>bridge/.env permissions not checked</td><td>Startup warning on Linux if group / others can read it</td></tr>
+<tr><td>Low</td><td>Fallback CA key could sign certificates for any site</td><td>Name constraints + path length 0</td></tr>
+<tr><td>Low</td><td>A malformed token response crashed the bridge</td><td>Treated as a retryable token error</td></tr>
+</table>
+<p>Re-testing the fixes found one more bug: FastAPI's own 422 handler crashed when echoing a NaN input back to the caller, which still produced a 500. A custom handler now converts non-finite numbers to text.</p>
+
+<h2>Verification</h2>
+<p>All API checks ran in-process against a copy of the database; the bridge checks ran against the real HTTPS server. The working database was never used for testing.</p>
+<table>
+<tr><th style="width:20%">Area</th><th>Checks (all passing)</th></tr>
+<tr><td class="k">Token endpoint</td><td>Form and Basic credentials → 200; wrong secret, unknown client → 401; bad or missing grant_type → 400; flood → 429</td></tr>
+<tr><td class="k">Token validation</td><td>Missing, garbage, expired, wrong-key and alg=none tokens → 401; ECG-only token on measurements → 403</td></tr>
+<tr><td class="k">Revocation</td><td>Revoked client's live token → 401 immediately; token endpoint → 401</td></tr>
+<tr><td class="k">Measurement rules</td><td>201 / 409 / auto-create / −127 and 85.0 → 422 / null hr and spo2 → 201; 409 saves nothing</td></tr>
+<tr><td class="k">Input limits</td><td>NaN, Infinity, 2<sup>70</sup> integers, patient_id 0 → 422; 1 MB body and 512 KB chunked body → 413</td></tr>
+<tr><td class="k">Idempotency</td><td>Replay → 200 with the same row id, nothing saved twice (measurements and ECG); bad key → 422</td></tr>
+<tr><td class="k">Frontend block</td><td>GET /patients with a device token → 403; without → 200</td></tr>
+<tr><td class="k">Bridge over TLS</td><td>Readings and ECG saved; debug line ignored; 409 and 422 dropped with the reason logged; NaN line dropped</td></tr>
+<tr><td class="k">Bridge resilience</td><td>Backend down for 7 s → retried with backoff and saved once it came back; wrong CA refused; http:// refused; bad secret reported</td></tr>
+<tr><td class="k">5xx cap</td><td>A reading that keeps causing 5xx is dropped after 5 tries and the next reading is sent</td></tr>
+<tr><td class="k">Secrets</td><td>The client secret appears in no server or bridge log</td></tr>
+<tr><td class="k">Startup</td><td>API refuses to start without JWT_SECRET; listens on 127.0.0.1 only</td></tr>
+<tr><td class="k">Windows</td><td>run.ps1 and gen-cert.ps1 work on Windows 11; the bridge saved readings and ECG over HTTPS, ignored a debug line and dropped a −127 reading with the server's reason</td></tr>
+</table>
+<p>41 API checks passed in total. These scripted checks become the pytest suite in Phase 4.</p>
+
+<h2>How to run (Windows PowerShell)</h2>
+<pre><span class="c"># backend</span>
+.\.venv\Scripts\alembic.exe upgrade head        <span class="c"># applies 0002</span>
+scripts\gen-cert.ps1                            <span class="c"># once</span>
+scripts\run.ps1                                 <span class="c"># needs JWT_SECRET in .env</span>
+
+<span class="c"># credentials for the bridge: see the "Device credentials" box above</span>
+Copy-Item bridge\.env.example bridge\.env       <span class="c"># then paste CLIENT_ID / CLIENT_SECRET, set SERIAL_PORT</span>
+
+<span class="c"># bridge (second window): real ESP32 ...</span>
+.\.venv\Scripts\python.exe -m bridge
+<span class="c"># ... or a file of JSON lines for testing</span>
+$env:SERIAL_PORT = '-'; Get-Content readings.jsonl | .\.venv\Scripts\python.exe -m bridge; Remove-Item Env:SERIAL_PORT</pre>
+<p>Step-by-step instructions for a new PC are in <strong>Getting-Started-Windows.pdf</strong>.</p>
+
+<h2>Known limits</h2>
+<ul>
+<li>Frontend routes are open; the device block only works when a device token is sent. It is not a barrier against another program on the same PC (accepted by design).</li>
+<li>The bridge queue lives in memory: readings still queued when the bridge stops are lost.</li>
+<li>Two simultaneous requests with the same Idempotency-Key would give one 500. A single bridge sends one at a time, so this does not occur in practice.</li>
+<li>The token rate limit is global rather than per client; on a single-bridge localhost setup this is enough.</li>
+<li>Until mkcert is installed and the certificate regenerated, the browser will not trust the certificate. This matters for the frontend.</li>
+</ul>
+
+</body></html>

@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Phase 3: Frontend API and WebSocket</title>
+<meta name="footer" content="Ambulance Patient Monitoring Backend · Phase 3: Frontend API and WebSocket">
+<link rel="stylesheet" href="style.css">
+</head><body>
+
+<h1>Phase 3: Frontend API and WebSocket</h1>
+<p class="subtitle">Ambulance Patient Monitoring Backend · implementation record</p>
+
+<h2>Summary</h2>
+<p>Phase 3 gives the hospital frontend everything it reads: the patient list, a patient's current reading with paged history, editing of patient details, ECG batches, and a live WebSocket channel per patient. A reading posted by the ambulance bridge now reaches an open browser tab within the same second. The REST endpoints remain the fallback when the WebSocket is unavailable.</p>
+
+<table>
+<tr><th style="width:46%">Done-when criterion</th><th>Result</th></tr>
+<tr><td>A POST from the device shows up live on the WebSocket</td><td><strong>Met.</strong> A reading sent through the bridge over HTTPS arrived on a wss:// client (seq 500, hr 131, emergency).</td></tr>
+<tr><td>The GET endpoints return the same data within the target query counts</td><td><strong>Met.</strong> Measured: list 2 queries, detail 3, ECG 2. The WebSocket greeting equals the detail's <code>current_measurement</code>.</td></tr>
+</table>
+
+<h2>Endpoints</h2>
+<p>All frontend routes are open on localhost (no login). A request that carries a device token gets <strong>403</strong>. Every list is paged with <code>limit</code> (default 20, max 100) and <code>offset</code>.</p>
+<table>
+<tr><th style="width:32%">Method and path</th><th>Returns</th><th style="width:16%">Errors</th></tr>
+<tr><td>GET /api/v1/patients</td><td>Page of {id, name, age, status}</td><td>422 bad paging</td></tr>
+<tr><td>GET /api/v1/patients/{id}</td><td>Patient info + current_measurement + paged patient_history</td><td>404 · 422</td></tr>
+<tr><td>PATCH /api/v1/patients/{id}</td><td>Updated patient info</td><td>404 · 422</td></tr>
+<tr><td>GET /api/v1/patients/{id}/ecg</td><td>Page of ECG batches, newest first</td><td>404 · 422</td></tr>
+<tr><td>WS /ws/patients/{id}</td><td>Current measurement on connect, then each new one</td><td>Handshake 403</td></tr>
+</table>
+
+<h3>Patient list</h3>
+<p><code>status</code> is the status of the patient's latest reading, or null if there is none. Order: emergency → at_risk → normal → no readings, then the most recent activity first. With the seed data the list starts 1003 (emergency), 1005, 1004, 1002 (at_risk), 1001 (normal).</p>
+
+<h3>Patient detail</h3>
+<pre>GET /api/v1/patients/1004?limit=20&amp;offset=0
+
+{ "id": 1004, "name": "Ibrahim Yusuf", "age": 46, "weight": 90.0, "height": 178.0,
+  "created_at": "2026-01-15T09:00:00Z",
+  "current_measurement": { "id": 20, "patient_id": 1004, "t": 36.8, "ax": 0.12, "ay": -0.05,
+        "az": 9.78, "fall": 0, "hr": 96, "spo2": 97, "ecg_lo": 0, "status": "at_risk",
+        "confidence": 0.79, "seq": 1004, "ch": 11, "rate": 200, "rssi": -60,
+        "received_at": "2026-01-15T09:20:00Z" },
+  "patient_history": { "items": [ {…id 19…}, {…18…}, {…17…}, {…16…} ],
+                       "total": 4, "limit": 20, "offset": 0 } }</pre>
+<ul>
+<li><code>current_measurement</code> is the newest reading, or null if the patient has none yet.</li>
+<li><code>patient_history</code> runs newest → oldest and <strong>excludes</strong> the current reading; limit / offset page it. Every row has its status.</li>
+</ul>
+
+<h3>Editing a patient (PATCH)</h3>
+<table>
+<tr><th style="width:32%">Body</th><th>Effect</th></tr>
+<tr><td><code>{"weight": 73.5}</code></td><td>Changes weight only; other fields stay as they were</td></tr>
+<tr><td><code>{"name": null}</code></td><td>Clears the name</td></tr>
+<tr><td><code>{}</code></td><td>Nothing changes; returns the patient (200)</td></tr>
+<tr><td><code>{"status": "normal"}</code></td><td>422: only name, age, weight and height can be edited</td></tr>
+<tr><td><code>{"age": "old"}</code> or NaN</td><td>422: type check (no clinical range checks)</td></tr>
+</table>
+<p>The response is the patient info without readings: id, name, age, weight, height, created_at. Name is limited to 200 characters.</p>
+
+<h3>ECG batches</h3>
+<p>Each item is <code>{id, patient_id, received_at, sample_rate, samples}</code> with the full sample array, newest first. A known patient with no ECG yet returns an empty page; an unknown patient returns 404.</p>
+
+<h2>Live WebSocket</h2>
+<pre>const ws = new WebSocket("wss://localhost:8443/ws/patients/1004");
+ws.onmessage = (e) =&gt; render(JSON.parse(e.data));   // same shape as current_measurement
+ws.onclose   = () =&gt; setTimeout(reconnect, 2000);    // then fall back to / refresh via GET</pre>
+<table>
+<tr><th style="width:36%">Situation</th><th>Behaviour</th></tr>
+<tr><td class="k">Client connects</td><td>Receives the current measurement straight away (if the patient has one)</td></tr>
+<tr><td class="k">Bridge saves a new reading</td><td>Every client watching that patient receives it, only after it is committed to the database</td></tr>
+<tr><td class="k">Unknown patient id</td><td>Connection stays open and starts receiving once the patient's first reading arrives</td></tr>
+<tr><td class="k">Bridge retries a reading it already sent (200 replay)</td><td>Not sent again</td></tr>
+<tr><td class="k">Reading committed while the client was connecting</td><td>Delivered once: the server subscribes before reading the current value and skips duplicates by id</td></tr>
+<tr><td class="k">Client falls 100 messages behind</td><td>Closed with code 1013 (try again later); it can reconnect and get the current value</td></tr>
+<tr><td class="k">Device token in the handshake</td><td>Refused with HTTP 403</td></tr>
+<tr><td class="k">Browser page from an origin not in CORS_ORIGINS</td><td>Refused with HTTP 403</td></tr>
+<tr><td class="k">Messages sent by the client</td><td>Ignored; at most 64 KB each</td></tr>
+</table>
+<p>Messages for patients nobody is watching are not kept. If the socket drops, the frontend should reconnect, and use <code>GET /patients/{id}</code> as the fallback in the meantime.</p>
+
+<h2>How it is built</h2>
+<table>
+<tr><th style="width:18%">Part</th><th style="width:33%">File</th><th>Role</th></tr>
+<tr><td class="k">Patient service</td><td>app/services/patients.py</td><td>List, detail, PATCH, ECG page, current reading for the WebSocket greeting</td></tr>
+<tr><td class="k">Frontend router</td><td>app/api/routers/patients.py</td><td>HTTP only: parameters, paging limits, the 403 device block</td></tr>
+<tr><td class="k">WebSocket router</td><td>app/api/routers/ws.py</td><td>Handshake checks, greeting, forwarding, disconnect handling</td></tr>
+<tr><td class="k">Connection manager</td><td>app/realtime/manager.py</td><td>Per-patient subscribers, each with its own queue of 100 messages</td></tr>
+<tr><td class="k">Schemas</td><td>app/schemas/patient.py</td><td>PatientInfo, PatientDetail, PatientUpdate</td></tr>
+<tr><td class="k">CORS and wiring</td><td>app/main.py, app/core/config.py</td><td>CORS middleware, manager registered as the broadcaster</td></tr>
+</table>
+<ul>
+<li><strong>Fan-out never slows the device.</strong> After a reading is committed, the ingest service hands it to the connection manager, which only puts it on each subscriber's queue and returns. Each socket is fed by its own task, so a slow or frozen browser cannot delay a device POST.</li>
+<li><strong>Broadcast failures never fail the POST</strong> (unchanged from Phase 2); they are logged.</li>
+<li><strong>Short-lived database sessions.</strong> The WebSocket opens a session only to read the current measurement, and does not hold one for the life of the connection.</li>
+<li><strong>Single process.</strong> Subscribers live in memory, which matches the one-uvicorn-worker setup.</li>
+</ul>
+
+<h2>Query budget</h2>
+<table>
+<tr><th style="width:26%">Endpoint</th><th style="width:14%">Queries</th><th>What they are</th></tr>
+<tr><td class="k">GET /patients</td><td>2</td><td>Page with latest status per patient (one subquery) + total count</td></tr>
+<tr><td class="k">GET /patients/{id}</td><td>3</td><td>Patient joined to its latest reading, history page, history count</td></tr>
+<tr><td class="k">GET /patients/{id}/ecg</td><td>2 (3 if empty)</td><td>Page + count; an existence check only when the page is empty, to tell “no ECG” from “no patient”</td></tr>
+<tr><td class="k">PATCH /patients/{id}</td><td>2</td><td>Load patient, update</td></tr>
+</table>
+<p>All relationships still use <code>lazy="raise"</code>, so an accidental extra query fails instead of silently adding load. The counts above were measured with an SQL statement counter during testing.</p>
+
+<h2>Security</h2>
+<ul>
+<li><strong>CORS:</strong> only GET and PATCH, only the Content-Type header, no credentials, and only origins listed in <code>CORS_ORIGINS</code>. Default: http and https on localhost ports 5173 and 3000. Other origins get no CORS headers, so the browser blocks them from reading responses.</li>
+<li><strong>WebSocket origin check.</strong> CORS does not apply to WebSockets, so without a check any website open in the same browser could connect to wss://localhost and read live patient data. The handshake is refused unless the Origin is in <code>CORS_ORIGINS</code>. Clients that send no Origin, such as Postman and scripts, are allowed, which matches the open GET routes.</li>
+<li><strong>Device tokens</strong> are refused on every frontend route and on the WebSocket handshake (403).</li>
+<li><strong>Input limits:</strong> page size max 100, patient id 1 to 2<sup>63</sup>−1, WebSocket messages max 64 KB (<code>--ws-max-size</code> in <code>scripts\run.ps1</code>), request bodies max 256 KB (from Phase 2).</li>
+</ul>
+<pre><span class="c"># .env: set this to the frontend's real origin(s), then restart the backend</span>
+CORS_ORIGINS=["https://localhost:5173"]</pre>
+
+<h2>Verification</h2>
+<p>In-process checks ran against a copy of the database (34 checks, all passing); the end-to-end run used a real HTTPS server on a separate port.</p>
+<table>
+<tr><th style="width:22%">Area</th><th>Checks</th></tr>
+<tr><td class="k">List</td><td>200 with the expected order; 2 queries</td></tr>
+<tr><td class="k">Detail</td><td>Current = newest; history excludes it, newest → oldest, each row with status; paging limit 2 offset 1 → ids 18, 17 of 4; 3 queries</td></tr>
+<tr><td class="k">Errors</td><td>Unknown patient → 404 (detail, PATCH, ECG); limit 101 and id 0 → 422</td></tr>
+<tr><td class="k">PATCH</td><td>One field changes only that field; null clears and is persisted; {} is a no-op; unknown field, wrong type and NaN → 422</td></tr>
+<tr><td class="k">ECG</td><td>250 samples returned; 2 queries</td></tr>
+<tr><td class="k">Device block</td><td>Device token on detail, PATCH and ECG → 403</td></tr>
+<tr><td class="k">CORS</td><td>Preflight from an allowed origin gets the allow header; another origin does not</td></tr>
+<tr><td class="k">WebSocket</td><td>Greeting equals current_measurement; a POSTed reading arrives with the same shape; a replay is not re-sent; two watchers both receive; another patient's channel stays separate; an unknown id waits and then receives; the subscriber is removed on disconnect</td></tr>
+<tr><td class="k">WebSocket refusals</td><td>Device token and foreign origin refused; an allowed origin is accepted</td></tr>
+<tr><td class="k">Slow client</td><td>Disconnected only after its 100-message queue is full</td></tr>
+<tr><td class="k">End-to-end over TLS</td><td>Bridge → HTTPS → live on wss:// client; device token and foreign origin refused with HTTP 403; detail and ECG 200; no errors in the server log</td></tr>
+</table>
+
+<h2>How to run (Windows PowerShell)</h2>
+<pre>scripts\run.ps1                                <span class="c"># https://localhost:8443, docs at /docs</span>
+curl.exe --ssl-no-revoke --cacert certs\ca.pem https://localhost:8443/api/v1/patients</pre>
+<p>Windows <code>curl.exe</code> needs <code>--ssl-no-revoke</code> with the local CA. To try PATCH and the other requests, use the Postman <strong>Frontend</strong> collection (Phase 4) or the interactive docs at <code>https://localhost:8443/docs</code>.</p>
+<p>No new migration in this phase. For the browser to trust <code>https://</code> and <code>wss://</code>, install mkcert and regenerate the certificate:</p>
+<pre>winget install FiloSottile.mkcert      <span class="c"># then open a NEW PowerShell window</span>
+scripts\gen-cert.ps1                   <span class="c"># runs mkcert -install (Windows asks you to confirm the new CA), rewrites certs\</span>
+<span class="c"># restart the server and the bridge (the bridge loads certs\ca.pem at start), then restart the browser</span></pre>
+
+<h2>Known limits</h2>
+<ul>
+<li>Live messages are not stored for reconnecting clients; a reconnect gets the current reading, and history comes from GET.</li>
+<li>Subscribers are held in one process; running several uvicorn workers would need a shared broker (not needed on a single PC).</li>
+<li>Frontend routes remain open to any local program (by design).</li>
+<li>Until mkcert is installed and the certificate is regenerated, browsers will not trust it, so a browser frontend cannot connect.</li>
+</ul>
+
+</body></html>
